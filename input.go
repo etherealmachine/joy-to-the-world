@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Action is what the player does, from the pad or the keys. Nothing else
@@ -57,7 +58,19 @@ type Input struct {
 	keyboard   bool // the keys were used last: show key letters, not buttons
 	// script, when set, plays the game instead of the player (-auto).
 	script func(in *Input)
+
+	// Two players: Santa's controller steers, the elf's drops presents,
+	// while roles is on (in a flight). Elsewhere both do everything.
+	twoPlayer  bool
+	santa, elf ebiten.GamepadID
+	roles      bool
+	pads       int              // standard controllers connected
+	pressedA   ebiten.GamepadID // the controller A was just pressed on, or -1
 }
+
+// steering is whether an action is Santa's in two-player: the stick and
+// the d-pad, and pausing.
+func steering(a Action) bool { return a <= Right || a == Start }
 
 const deadzone = 0.25
 
@@ -65,6 +78,7 @@ func (in *Input) Update() {
 	in.prev = in.held
 	in.held = [actionCount]bool{}
 	in.stickX, in.stickY = 0, 0
+	in.pressedA = -1
 	if in.script != nil {
 		in.script(in)
 		return
@@ -79,17 +93,44 @@ func (in *Input) Update() {
 	}
 	var ids []ebiten.GamepadID
 	ids = ebiten.AppendGamepadIDs(ids)
+	in.pads = 0
+	in.pressedA = -1
+	haveSanta, haveElf := false, false
+	for _, id := range ids {
+		if ebiten.IsStandardGamepadLayoutAvailable(id) {
+			in.pads++
+			haveSanta = haveSanta || id == in.santa
+			haveElf = haveElf || id == in.elf
+		}
+	}
+	if *flagPads > 0 {
+		in.pads = *flagPads
+	}
+	// With a controller gone, both do everything again.
+	locked := in.twoPlayer && in.roles && haveSanta && haveElf
 	for _, id := range ids {
 		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
 			continue
 		}
+		if inpututil.IsStandardGamepadButtonJustPressed(id, ebiten.StandardGamepadButtonRightBottom) {
+			in.pressedA = id
+		}
+		if locked && id != in.santa && id != in.elf {
+			continue
+		}
 		for a := Action(0); a < actionCount; a++ {
+			if locked && (id == in.santa) != steering(a) && a != Start {
+				continue
+			}
 			for _, b := range buttons[a] {
 				if ebiten.IsStandardGamepadButtonPressed(id, b) {
 					in.held[a] = true
 					in.keyboard = false
 				}
 			}
+		}
+		if locked && id != in.santa {
+			continue
 		}
 		x := ebiten.StandardGamepadAxisValue(id, ebiten.StandardGamepadAxisLeftStickHorizontal)
 		y := ebiten.StandardGamepadAxisValue(id, ebiten.StandardGamepadAxisLeftStickVertical)

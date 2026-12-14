@@ -10,11 +10,56 @@ import (
 type TitleScreen struct {
 	t      float64
 	flakes []Flake
+	pads   int  // controllers connected, as last seen
+	two    bool // 2 players picked
+	stage  int  // 2 players: 0 choosing, 1 waiting on Santa's A, 2 the elf's
+	santa  ebiten.GamepadID
 }
 
+// Update runs the title: with two controllers, a choice of one player or
+// two, and for two, each says which controller is theirs.
 func (s *TitleScreen) Update(in *Input) bool {
 	s.t += dt
-	return s.t > 0.5 && (in.Pressed(BtnA) || in.Pressed(Start))
+	s.pads = in.pads
+	if s.t < 0.5 {
+		return false
+	}
+	switch s.stage {
+	case 1, 2:
+		if in.Pressed(BtnB) || in.pads < 2 {
+			s.stage = 0
+			playSound("tick")
+			return false
+		}
+		if in.pressedA < 0 {
+			return false
+		}
+		if s.stage == 1 {
+			s.santa = in.pressedA
+			s.stage = 2
+			playSound("tick")
+			return false
+		}
+		if in.pressedA == s.santa {
+			return false
+		}
+		in.twoPlayer, in.santa, in.elf = true, s.santa, in.pressedA
+		return true
+	}
+	if s.pads >= 2 && (in.Pressed(Up) || in.Pressed(Down)) {
+		s.two = !s.two
+		playSound("tick")
+	}
+	if in.Pressed(BtnA) || in.Pressed(Start) {
+		if s.two && s.pads >= 2 {
+			s.stage = 1
+			playSound("tick")
+			return false
+		}
+		in.twoPlayer = false
+		return true
+	}
+	return false
 }
 
 func (s *TitleScreen) Draw(dst *ebiten.Image) {
@@ -44,8 +89,33 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 	}
 	drawTextShadow(dst, "JOY TO THE WORLD", ScreenW/2, 34, 16, rgba(0xe5484dff), AlignCenter)
 	drawTextShadow(dst, "Christmas Eve, around the world", ScreenW/2, 58, 8, rgba(0xbcd3ffff), AlignCenter)
-	if int(s.t*2)%2 == 0 {
-		drawTextShadow(dst, "Press A or Space", ScreenW/2, 190, 8, rgba(0xffffffff), AlignCenter)
+	blink := int(s.t*2)%2 == 0
+	switch {
+	case s.stage == 1:
+		drawTextShadow(dst, "2 PLAYERS", ScreenW/2, 172, 8, rgba(0xffd34dff), AlignCenter)
+		if blink {
+			drawTextShadow(dst, "Santa: press A on your controller", ScreenW/2, 190, 8, rgba(0xffffffff), AlignCenter)
+		}
+		drawTextShadow(dst, "Santa steers, the elf drops presents", ScreenW/2, 206, 8, rgba(0x9aa3b8ff), AlignCenter)
+	case s.stage == 2:
+		drawTextShadow(dst, "2 PLAYERS", ScreenW/2, 172, 8, rgba(0xffd34dff), AlignCenter)
+		if blink {
+			drawTextShadow(dst, "Elf: press A on the other one", ScreenW/2, 190, 8, rgba(0x7ee787ff), AlignCenter)
+		}
+		drawTextShadow(dst, "Santa's ready. B to go back", ScreenW/2, 206, 8, rgba(0x9aa3b8ff), AlignCenter)
+	case s.pads >= 2:
+		for i, label := range []string{"1 PLAYER", "2 PLAYERS"} {
+			c := rgba(0x9aa3b8ff)
+			if (i == 1) == s.two {
+				c = rgba(0xffffffff)
+				drawTextShadow(dst, ">", ScreenW/2-58, 178+float64(i)*16, 8, rgba(0xffd34dff), AlignCenter)
+			}
+			drawTextShadow(dst, label, ScreenW/2, 178+float64(i)*16, 8, c, AlignCenter)
+		}
+	default:
+		if blink {
+			drawTextShadow(dst, "Press A or Space", ScreenW/2, 190, 8, rgba(0xffffffff), AlignCenter)
+		}
 	}
 }
 
