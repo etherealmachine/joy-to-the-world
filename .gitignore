@@ -1,0 +1,4 @@
+bin/
+shots/
+web/santa.wasm
+web/wasm_exec.js

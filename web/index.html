@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Beat the Dawn</title>
+<style>html,body{margin:0;height:100%;background:#070b1c}</style>
+</head>
+<body>
+<script src="wasm_exec.js"></script>
+<script>
+const go = new Go();
+WebAssembly.instantiateStreaming(fetch("santa.wasm"), go.importObject).then(r => go.run(r.instance));
+</script>
+</body>
+</html>
