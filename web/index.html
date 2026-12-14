@@ -2,14 +2,25 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Joy to the World</title>
-<style>html,body{margin:0;height:100%;background:#070b1c}</style>
+<style>
+html,body{margin:0;height:100%;background:#070b1c;color:#bcd3ff;font:16px monospace}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.8}
+#loading b{color:#e5484d;font-size:24px}
+</style>
 </head>
 <body>
+<div id="loading"><div><b>JOY TO THE WORLD</b><br>Loading the sleigh&hellip;</div></div>
 <script src="wasm_exec.js"></script>
 <script>
 const go = new Go();
-WebAssembly.instantiateStreaming(fetch("santa.wasm"), go.importObject).then(r => go.run(r.instance));
+WebAssembly.instantiateStreaming(fetch("santa.wasm"), go.importObject).then(r => {
+  document.getElementById("loading").remove();
+  go.run(r.instance);
+}).catch(e => {
+  document.getElementById("loading").textContent = "Couldn't load the game: " + e;
+});
 </script>
 </body>
 </html>

@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -450,6 +451,8 @@ func renderTune(s Song) []byte {
 		for i := max(0, i0); i < i1; i++ {
 			b.buf[i] += gain * voice(float64(i-i0)/sampleRate, float64(i)/sampleRate)
 		}
+		// In a browser there's one thread: let the game have its frames.
+		runtime.Gosched()
 	}
 	// The flute: a sine with a little of its octave and twelfth, breath,
 	// a soft attack, vibrato coming in on held notes.
@@ -597,6 +600,9 @@ func renderTune(s Song) []byte {
 		gl, gr := math.Sqrt((1-b.pan)/2)*1.41, math.Sqrt((1+b.pan)/2)*1.41
 		y := 0.0
 		for i, v := range b.buf {
+			if i%32768 == 0 {
+				runtime.Gosched()
+			}
 			y += (v - y) * b.lp
 			L[i] += y * gl
 			R[i] += y * gr
@@ -609,6 +615,9 @@ func renderTune(s Song) []byte {
 	lpl, lpr := 0.0, 0.0
 	for pass := 0; pass < 2; pass++ { // twice, so the tail wraps the loop
 		for i := 0; i < n; i++ {
+			if i%32768 == 0 {
+				runtime.Gosched()
+			}
 			il, ir := (i-dl+n)%n, (i-dr+n)%n
 			lpl += (el[ir]*0.4 + sendR[il] - lpl) * 0.35
 			lpr += (er[il]*0.4 + sendL[ir] - lpr) * 0.35
@@ -617,6 +626,9 @@ func renderTune(s Song) []byte {
 	}
 	b := make([]byte, n*4)
 	for i := 0; i < n; i++ {
+		if i%32768 == 0 {
+			runtime.Gosched()
+		}
 		l := math.Tanh((L[i]+el[i]*0.6)*0.9) * 0.85
 		r := math.Tanh((R[i]+er[i]*0.6)*0.9) * 0.85
 		sl, sr := int16(l*32000), int16(r*32000)
