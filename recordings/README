@@ -1,0 +1,13 @@
+Drop recordings here, named for what they are:
+
+  hohoho.m4a     Santa's laugh, on picking up a goodie
+  naughty.m4a    "Naughty list!", on being caught in a torch
+  merry.m4a      the sign-off at the end of the night (optional)
+
+Any of m4a, wav, aiff, mp3 or caf. For several takes, name them
+hohoho.m4a, hohoho-2.m4a, hohoho-3.m4a... and the game picks one at
+random each time. Then run `make voices` and `make run`.
+
+Silence at either end is trimmed and the level evened out, so neither
+matters. Removing a take later: delete its file here and its .wav in
+assets/voice/.

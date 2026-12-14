@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +32,7 @@ const sampleRate = 44100
 var (
 	actx    *audio.Context
 	sfx     = map[string][]byte{}
+	voices  = map[string][][]byte{} // each a take or more
 	tunesMu sync.Mutex
 	tunes   = map[string][]byte{}
 	music   *audio.Player
@@ -45,20 +47,7 @@ var (
 
 func initSound() {
 	actx = audio.NewContext(sampleRate)
-	for _, name := range []string{"hohoho", "naughty", "merry", "nice"} {
-		b, err := voiceFS.ReadFile("assets/voice/" + name + ".wav")
-		if err != nil {
-			log.Print(err)
-			continue
-		}
-		s, err := wav.DecodeWithSampleRate(sampleRate, bytes.NewReader(b))
-		if err != nil {
-			log.Print(err)
-			continue
-		}
-		pcm, _ := io.ReadAll(s)
-		sfx[name] = pcm
-	}
+	loadVoices()
 	makeEffects()
 	// The tunes take a moment each: the one wanted first, then the rest,
 	// off the main thread.
@@ -70,6 +59,33 @@ func initSound() {
 			tunesMu.Unlock()
 		}
 	}()
+}
+
+// loadVoices reads the voices, each take dressed to sit in the music.
+func loadVoices() {
+	entries, _ := voiceFS.ReadDir("assets/voice")
+	for _, e := range entries {
+		b, err := voiceFS.ReadFile("assets/voice/" + e.Name())
+		if err != nil {
+			log.Print(err)
+			continue
+		}
+		// afconvert writes WAVE_FORMAT_EXTENSIBLE from a recording with a
+		// channel layout; it's still plain PCM, so say so.
+		if len(b) > 22 && b[20] == 0xfe && b[21] == 0xff {
+			b = bytes.Clone(b)
+			b[20], b[21] = 1, 0
+		}
+		st, err := wav.DecodeWithSampleRate(sampleRate, bytes.NewReader(b))
+		if err != nil {
+			log.Print(e.Name(), err)
+			continue
+		}
+		pcm, _ := io.ReadAll(st)
+		// hohoho-2.wav is another take of hohoho.
+		name, _, _ := strings.Cut(strings.TrimSuffix(e.Name(), ".wav"), "-")
+		voices[name] = append(voices[name], dressVoice(pcm))
+	}
 }
 
 // --- Notes ---
@@ -533,6 +549,9 @@ func playSound(name string) {
 		return
 	}
 	b, ok := sfx[name]
+	if takes := voices[name]; len(takes) > 0 {
+		b, ok = takes[rand.IntN(len(takes))], true
+	}
 	if !ok {
 		return
 	}
@@ -617,16 +636,72 @@ func updateSound() {
 	}
 }
 
+// dressVoice readies a recording: silence trimmed off its ends, levelled,
+// faded in and out, and given the music's echo.
+func dressVoice(pcm []byte) []byte {
+	n := len(pcm) / 4
+	at := func(i int) float64 { return float64(int16(uint16(pcm[i*4])|uint16(pcm[i*4+1])<<8)) / 32768 }
+	peak := 0.0
+	for i := 0; i < n; i++ {
+		peak = math.Max(peak, math.Abs(at(i)))
+	}
+	if peak == 0 {
+		return pcm
+	}
+	// Trim: from 30ms before it first gets loud to 150ms after it last is.
+	i0, i1 := 0, n
+	for i0 < n && math.Abs(at(i0)) < peak*0.06 {
+		i0++
+	}
+	for i1 > i0 && math.Abs(at(i1-1)) < peak*0.06 {
+		i1--
+	}
+	i0 = max(0, i0-sampleRate*30/1000)
+	i1 = min(n, i1+sampleRate*150/1000)
+	dry := make([]float64, i1-i0)
+	for i := range dry {
+		dry[i] = at(i0+i) * 0.9 / peak
+	}
+	fade := sampleRate * 8 / 1000
+	for i := 0; i < fade && i < len(dry); i++ {
+		dry[i] *= float64(i) / float64(fade)
+		dry[len(dry)-1-i] *= float64(i) / float64(fade)
+	}
+	// Two taps of echo, the second further and to the other side.
+	d1, d2 := sampleRate*170/1000, sampleRate*340/1000
+	v := func(k int) float64 {
+		if k < 0 || k >= len(dry) {
+			return 0
+		}
+		return dry[k]
+	}
+	out := make([]byte, (len(dry)+d2+sampleRate/4)*4)
+	for i := 0; i < len(out)/4; i++ {
+		l := v(i) + 0.22*v(i-d1) + 0.08*v(i-d2)
+		r := v(i) + 0.12*v(i-d1) + 0.18*v(i-d2)
+		sl, sr := int16(clamp(l, -1, 1)*32000), int16(clamp(r, -1, 1)*32000)
+		out[i*4], out[i*4+1] = byte(sl), byte(sl>>8)
+		out[i*4+2], out[i*4+3] = byte(sr), byte(sr>>8)
+	}
+	return out
+}
+
 // writeWavs writes every tune and sound to dir, to listen to.
 func writeWavs(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	actx = nil
+	loadVoices()
 	makeEffects()
 	out := map[string][]byte{}
 	for k, v := range sfx {
 		out["sfx-"+k] = v
+	}
+	for k, takes := range voices {
+		for i, v := range takes {
+			out[fmt.Sprintf("voice-%s-%d", k, i+1)] = v
+		}
 	}
 	for name, s := range songs {
 		t := time.Now()

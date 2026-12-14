@@ -33,8 +33,16 @@ wasm:
 serve: wasm
 	cd web && python3 -m http.server 8080
 
-# The voices, from macOS's say.
+# The voices: your recordings in recordings/ (any of m4a, wav, aiff, mp3,
+# caf; several takes as hohoho.m4a, hohoho-2.m4a...), else macOS's say.
+REC ?= recordings
 voices:
 	@for spec in "hohoho|Ralph|Ho! Ho! Ho!" "naughty|Bad News|Naughty list!" "merry|Ralph|Merry Christmas to all, and to all a good night!" "nice|Ralph|Nice!"; do \
-		IFS='|' read f v t <<<"$$spec"; say -v "$$v" -r 150 -o /tmp/santa-$$f.aiff "$$t" && \
-		afconvert -f WAVE -d LEI16@44100 -c 1 /tmp/santa-$$f.aiff assets/voice/$$f.wav; done
+		IFS='|' read f v t <<<"$$spec"; found=0; \
+		for r in $(REC)/$$f.* $(REC)/$$f-*.*; do \
+			[ -f "$$r" ] || continue; found=1; b=$$(basename "$$r"); b=$${b%.*}; \
+			afconvert -f WAVE -d LEI16@44100 -c 1 "$$r" assets/voice/$$b.wav && echo "$$b: from $$r"; \
+		done; \
+		if [ $$found = 0 ]; then say -v "$$v" -r 150 -o /tmp/santa-$$f.aiff "$$t" && \
+			afconvert -f WAVE -d LEI16@44100 -c 1 /tmp/santa-$$f.aiff assets/voice/$$f.wav && echo "$$f: say"; fi; \
+	done
