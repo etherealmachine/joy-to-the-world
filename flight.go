@@ -29,6 +29,7 @@ const (
 	passX       = 150.0 // a column's beat is about when it passes here on the screen
 	dropWindow  = 1.0   // seconds a column's ring closes before its beat
 	dropLate    = 0.35  // and how late after it a press still counts
+	lockHold    = 1.5   // seconds a window stays open at least, once the sleigh locks on
 	dt          = 1.0 / 60
 )
 
@@ -56,6 +57,8 @@ type House struct {
 	Button Action
 	Done   int     // a Nice house: 0 waiting, 1 a present, 2 perfect, -1 missed, -2 wrong button
 	Beat   float64 // a Nice house: when its present is to go, seconds into the tune
+	Opened float64 // when the sleigh locked on, opening its window early; 0 if not
+	Shut   float64 // when a window opened so closes
 
 	// A Naughty house's child: dark for Off, at the window for Warn, the
 	// torch up for On, round and round from Phase.
@@ -289,6 +292,21 @@ func (h *House) halfWidth(t float64) float64 {
 	return columnMin + (columnMax-columnMin)*p
 }
 
+// windowOpen is whether a nice house takes a present at song time t: from
+// its column's opening, or the sleigh's locking on if that's sooner, till
+// it closes.
+func (h *House) windowOpen(t float64) bool {
+	from := h.Beat - dropWindow
+	if h.Opened > 0 {
+		from = math.Min(from, h.Opened)
+	}
+	return t >= from && t <= h.closes()
+}
+
+// closes is when a nice house's window shuts: a little after its beat, or
+// lockHold after the sleigh locked on, whichever's later.
+func (h *House) closes() float64 { return math.Max(h.Beat+dropLate, h.Shut) }
+
 // grade is how a press so far off a beat went: its words, colour, points,
 // and its sound.
 func grade(off float64) (string, uint32, int, string) {
@@ -339,6 +357,10 @@ func (f *Flight) Update(in *Input) bool {
 				}
 				if h.Target == Nice && h.Done == 0 && math.Abs(h.TX-(f.cam+f.sx-6)) <= reach {
 					f.lock = h
+					if h.Opened == 0 {
+						h.Opened = f.songT
+						h.Shut = math.Max(h.Beat+dropLate, f.songT+lockHold)
+					}
 					break
 				}
 			}
@@ -378,7 +400,7 @@ func (f *Flight) Update(in *Input) bool {
 		for i := range f.houses {
 			h := &f.houses[i]
 			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > h.halfWidth(f.songT)+6 ||
-				f.songT < h.Beat-dropWindow || f.songT > h.Beat+dropLate {
+				!h.windowOpen(f.songT) {
 				continue
 			}
 			if hit == nil || math.Abs(f.songT-h.Beat) < math.Abs(f.songT-hit.Beat) {
@@ -413,7 +435,7 @@ func (f *Flight) Update(in *Input) bool {
 		h := &f.houses[i]
 		switch h.Target {
 		case Nice:
-			if h.Done == 0 && f.songT > h.Beat+dropLate {
+			if h.Done == 0 && f.songT > h.closes() {
 				h.Done = -1
 				f.popup(h.TX, h.TY-14, "MISS", rgba(0x9aa3b8ff))
 			}
@@ -696,7 +718,11 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 	col := rgba(c)
 	y := columnTop + 14 + math.Sin(f.t*3+h.TX)*2
 	p := (h.Beat - f.songT) / dropWindow // 1 as it opens, 0 on the beat
-	if h.Done != 0 || p > 1 {
+	open := h.Done == 0 && h.windowOpen(f.songT)
+	if h.Opened > 0 {
+		p = math.Min(p, 1) // opened early: wide till its own narrowing
+	}
+	if !open && (h.Done != 0 || p > 1) {
 		// Waiting, or gone by: a thin beam.
 		for k, w := range []float64{7, 4, 1.5} {
 			a := []float64{0.10, 0.16, 0.35}[k] * fade * pulse
@@ -714,7 +740,9 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 	if in {
 		a = 0.22
 	}
-	a *= clamp((1-p)/0.12, 0, 1)
+	if h.Opened == 0 {
+		a *= clamp((1-p)/0.12, 0, 1)
+	}
 	glowRect(dst, x-hw, columnTop, 2*hw, h.TY-columnTop, alpha(col, a))
 	glowRect(dst, x-hw*0.45, columnTop, hw*0.9, h.TY-columnTop, alpha(col, a*0.8))
 	glowRect(dst, x-1.5, columnTop, 3, h.TY-columnTop, alpha(col, 0.5))
