@@ -56,6 +56,7 @@ var (
 	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
 	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
 	flagWavs     = flag.String("wavs", "", "write every tune and sound to this folder as WAVs and quit")
+	flagEasy     = flag.Bool("easy", false, "easy mode: no torches, any button drops")
 	flagMenu     = flag.Bool("menu", false, "open the pause menu at the start, for shots")
 	flagPads     = flag.Int("pads", 0, "pretend this many controllers are connected, for shots")
 	flagKids     = flag.Bool("kids", false, "every house a child awake")
@@ -84,6 +85,7 @@ func main() {
 	}
 	g := &Game{shotPath: *flagShot, shotFrame: *flagFrame}
 	g.run = NewRun(seed)
+	g.run.Easy = *flagEasy
 	if *flagAuto {
 		g.in.script = newBot(g, *flagSkill).step
 	}
@@ -159,7 +161,9 @@ func (g *Game) toEnd() {
 }
 
 func (g *Game) newRun() {
+	easy := g.run.Easy
 	g.run = NewRun(rand.Uint64())
+	g.run.Easy = easy
 	g.world = nil
 	g.toMap()
 }
@@ -183,6 +187,7 @@ func (g *Game) Update() error {
 	switch g.state {
 	case StateTitle:
 		if g.title.Update(&g.in) {
+			g.run.Easy = g.title.easy
 			g.toMap()
 		}
 	case StateMap:

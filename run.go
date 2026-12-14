@@ -10,6 +10,7 @@ type Run struct {
 	Done  map[int]*CityResult
 	Order []int // cities in the order flown
 	Last  int   // the city Santa's at, -1 at the North Pole
+	Easy  bool  // no torches, and any face button drops a present
 
 	Score, Presents, Houses, Perfect, Goodies, Naughty int
 }

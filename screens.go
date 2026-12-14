@@ -12,8 +12,18 @@ type TitleScreen struct {
 	flakes []Flake
 	pads   int  // controllers connected, as last seen
 	two    bool // 2 players picked
+	easy   bool // easy mode picked: no torches, any button drops
+	row    int  // the menu row the cursor's on
 	stage  int  // 2 players: 0 choosing, 1 waiting on Santa's A, 2 the elf's
 	santa  ebiten.GamepadID
+}
+
+// rows are the title menu's: players only with two controllers.
+func (s *TitleScreen) rows() []string {
+	if s.pads >= 2 {
+		return []string{"start", "players", "mode"}
+	}
+	return []string{"start", "mode"}
 }
 
 // Update runs the title: with two controllers, a choice of one player or
@@ -46,11 +56,23 @@ func (s *TitleScreen) Update(in *Input) bool {
 		in.twoPlayer, in.santa, in.elf = true, s.santa, in.pressedA
 		return true
 	}
-	if s.pads >= 2 && (in.Pressed(Up) || in.Pressed(Down)) {
-		s.two = !s.two
+	rows := s.rows()
+	s.row = min(s.row, len(rows)-1)
+	switch {
+	case in.Pressed(Up):
+		s.row = (s.row + len(rows) - 1) % len(rows)
 		playSound("tick")
-	}
-	if in.Pressed(BtnA) {
+	case in.Pressed(Down):
+		s.row = (s.row + 1) % len(rows)
+		playSound("tick")
+	case rows[s.row] != "start" && (in.Pressed(Left) || in.Pressed(Right) || in.Pressed(BtnA)):
+		if rows[s.row] == "players" {
+			s.two = !s.two
+		} else {
+			s.easy = !s.easy
+		}
+		playSound("tick")
+	case in.Pressed(BtnA):
 		if s.two && s.pads >= 2 {
 			s.stage = 1
 			playSound("tick")
@@ -103,18 +125,31 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 			drawTextShadow(dst, "Elf: press A on the other one", ScreenW/2, 190, 8, rgba(0x7ee787ff), AlignCenter)
 		}
 		drawTextShadow(dst, "Santa's ready. B to go back", ScreenW/2, 206, 8, rgba(0x9aa3b8ff), AlignCenter)
-	case s.pads >= 2:
-		for i, label := range []string{"1 PLAYER", "2 PLAYERS"} {
-			c := rgba(0x9aa3b8ff)
-			if (i == 1) == s.two {
-				c = rgba(0xffffffff)
-				drawTextShadow(dst, ">", ScreenW/2-58, 178+float64(i)*16, 8, rgba(0xffd34dff), AlignCenter)
-			}
-			drawTextShadow(dst, label, ScreenW/2, 178+float64(i)*16, 8, c, AlignCenter)
-		}
 	default:
-		if blink {
-			drawTextShadow(dst, "Press A or Space", ScreenW/2, 190, 8, rgba(0xffffffff), AlignCenter)
+		for i, r := range s.rows() {
+			label := "START"
+			switch r {
+			case "players":
+				label = "< 1 PLAYER >"
+				if s.two {
+					label = "< 2 PLAYERS >"
+				}
+			case "mode":
+				label = "< NORMAL >"
+				if s.easy {
+					label = "< EASY: NO TORCHES >"
+				}
+			}
+			y := 170 + float64(i)*15
+			c := rgba(0x9aa3b8ff)
+			if i == s.row {
+				c = rgba(0xffffffff)
+				if r == "start" && !blink {
+					c = rgba(0xffd34dff)
+				}
+				drawTextShadow(dst, ">", ScreenW/2-96, y, 8, rgba(0xffd34dff), AlignCenter)
+			}
+			drawTextShadow(dst, label, ScreenW/2, y, 8, c, AlignCenter)
 		}
 	}
 }

@@ -52,13 +52,14 @@ type House struct {
 	Special int    // one of the city's special buildings, from 1; 0 a house
 	spr     *ebiten.Image
 
-	Target Target
-	TX, TY float64 // the chimney's top or the window's middle
-	Button Action
-	Done   int     // a Nice house: 0 waiting, 1 a present, 2 perfect, -1 missed, -2 wrong button
-	Beat   float64 // a Nice house: when its present is to go, seconds into the tune
-	Opened float64 // when the sleigh locked on, opening its window early; 0 if not
-	Shut   float64 // when a window opened so closes
+	Target  Target
+	TX, TY  float64 // the chimney's top or the window's middle
+	Button  Action
+	Done    int     // a Nice house: 0 waiting, 1 a present, 2 perfect, -1 missed, -2 wrong button
+	Beat    float64 // a Nice house: when its present is to go, seconds into the tune
+	NoTorch bool    // easy: the child only peeks
+	Opened  float64 // when the sleigh locked on, opening its window early; 0 if not
+	Shut    float64 // when a window opened so closes
 
 	// A Naughty house's child: dark for Off, at the window for Warn, the
 	// torch up for On, round and round from Phase.
@@ -69,14 +70,8 @@ type House struct {
 
 // lamp is where a child's torch is at time t: 0 off, 1 at the window, 2 up.
 func (h *House) lamp(t float64) int {
-	p := math.Mod(t+h.Phase, h.Off+h.Warn+h.On)
-	switch {
-	case p < h.Off:
-		return 0
-	case p < h.Off+h.Warn:
-		return 1
-	}
-	return 2
+	l, _ := h.lampAt(t)
+	return l
 }
 
 type GoodieKind int
@@ -184,6 +179,7 @@ func (f *Flight) generate(diff float64) {
 			switch {
 			case roll < naughty:
 				h.Target = Naughty
+				h.NoTorch = f.run.Easy
 				h.TX = mid + (rng.Float64()-0.5)*w*0.3
 				h.TY = h.Top + 19
 				if h.Special > 0 {
@@ -411,7 +407,7 @@ func (f *Flight) Update(in *Input) bool {
 			continue
 		}
 		h := hit
-		if b != h.Button {
+		if b != h.Button && !f.run.Easy {
 			h.Done = -2
 			f.popup(h.TX, f.sy-30, "OOPS", rgba(0x9aa3b8ff))
 			playSound("miss")
@@ -668,6 +664,9 @@ func (f *Flight) drawHouses(dst *ebiten.Image, keyboard bool) {
 		case Naughty:
 			switch h.lamp(f.t) {
 			case 1: // about to: the beam's edges, faint, where it'll be
+				if h.NoTorch {
+					break
+				}
 				for y := h.TY; y > columnTop; y -= 6 {
 					l, r, _ := f.beamAt(h, y)
 					rect(dst, l, y, 2, 3, rgba(0xffe9a060))
@@ -867,6 +866,9 @@ func (f *Flight) drawHUD(dst *ebiten.Image) {
 	c := cities[f.city]
 	rect(dst, 0, 0, ScreenW, 12, rgba(0x070b1ca0))
 	drawText(dst, c.Name, 4, 2, 8, rgba(0xffffffff), AlignLeft)
+	if f.run.Easy {
+		drawText(dst, "EASY", 4+float64(len(c.Name))*8+8, 2, 8, rgba(0x7ee787ff), AlignLeft)
+	}
 	houses := 0
 	for _, h := range f.houses {
 		if h.Target == Nice && h.TX < f.cam+ScreenW {

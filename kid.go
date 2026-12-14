@@ -22,6 +22,9 @@ func (h *House) lampAt(t float64) (int, float64) {
 	case p < h.Off+h.Warn:
 		return 1, p - h.Off
 	}
+	if h.NoTorch { // easy: they peek out a while longer, and back to bed
+		return 1, p - h.Off
+	}
 	return 2, p - h.Off - h.Warn
 }
 
