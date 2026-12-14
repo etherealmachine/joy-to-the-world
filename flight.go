@@ -25,10 +25,10 @@ const (
 	columnTop   = 16.0
 	dropReach   = 11.0  // the bot's old aim: how far off a column it might be
 	columnMax   = 38.0  // a column's half width as its window opens
-	columnMin   = 7.0   // and on its beat
+	columnMin   = 11.0  // and on its beat
 	passX       = 150.0 // a column's beat is about when it passes here on the screen
 	dropWindow  = 1.0   // seconds a column's ring closes before its beat
-	dropLate    = 0.18  // and how late after it a press still counts
+	dropLate    = 0.35  // and how late after it a press still counts
 	dt          = 1.0 / 60
 )
 
@@ -331,7 +331,7 @@ func (f *Flight) Update(in *Input) bool {
 		var hit *House
 		for i := range f.houses {
 			h := &f.houses[i]
-			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > h.halfWidth(f.songT)+2 ||
+			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > h.halfWidth(f.songT)+6 ||
 				f.songT < h.Beat-dropWindow || f.songT > h.Beat+dropLate {
 				continue
 			}
