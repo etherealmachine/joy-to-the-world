@@ -18,3 +18,8 @@ Santa's Christmas Eve: a world map with the real dawn sweeping west (the Decembe
 - Look flags: `-showcase` puts each of a city's special buildings in turn, `-kids` makes every house a child awake.
 - `make test` must pass (gofmt, vet, desktop and WASM builds). `make sim` plays whole nights by bot at five skills: check it after any timing or scoring change. `make shots` renders every city, the map and the screens to `shots/`; look at them after a visual change. One shot: `./bin/santa -mute -scene city -city Tokyo -shot out.png -frame 400`.
 - Voices are macOS `say` (`make voices`); bells and the carols (all public domain) are synthesised in `sound.go`.
+
+## Sound and rhythm
+
+- All music and effects are chiptune, rendered at start in `sound.go`: a pulse lead with an echo, pulse arpeggios, a stepped-triangle bass, noise drums and sleigh bells. A `Song` is a melody string (`E5:1 G5:.5 R:1`, note and beats), one chord per `ChordBeats` beats, and a meter; each tune plays twice per loop, the second time fuller. Keep a song's chord count equal to its melody's bars of chords. `-wavs dir` writes every tune and sound out to listen to.
+- Presents are rhythm hits. Each nice house's `Beat` is a melody note of the flight tune, about when its column passes `passX`. For `dropWindow` seconds before it, the button rides down beside the sleigh and a ring closes on it; a press within `throwReach` of the column is graded by how far off the beat (PERFECT ±50ms, GREAT ±100, GOOD ±170, else OK). The flight keeps `songT` locked to the playing music's position, and to the tick when muted or simulating.

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // A city is flown left to right over its rooftops, the skyline and its
@@ -14,18 +15,21 @@ import (
 // back to keep out of the light of the children still awake; the button
 // on a house's column, as Santa passes over it, drops its present.
 const (
-	scrollSpeed  = 66.0 // the rooftops, px a second
-	levelLen     = 2900.0
-	firstTarget  = 560.0
-	sleighSpeed  = 130.0
-	sleighMinX   = 26.0
-	sleighMaxX   = 380.0
-	sleighMinY   = 30.0
-	sleighMaxY   = 168.0
-	columnTop    = 16.0
-	dropReach    = 11.0 // how far off a column's middle a present still goes down it
-	perfectReach = 3.5
-	dt           = 1.0 / 60
+	scrollSpeed = 66.0 // the rooftops, px a second
+	levelLen    = 2900.0
+	firstTarget = 560.0
+	sleighSpeed = 130.0
+	sleighMinX  = 26.0
+	sleighMaxX  = 380.0
+	sleighMinY  = 30.0
+	sleighMaxY  = 168.0
+	columnTop   = 16.0
+	dropReach   = 11.0  // the bot's old aim: how far off a column it might be
+	throwReach  = 46.0  // how far off a column the sleigh can still throw a present down it
+	passX       = 150.0 // a column's beat is about when it passes here on the screen
+	dropWindow  = 1.0   // seconds a column's ring closes before its beat
+	dropLate    = 0.18  // and how late after it a press still counts
+	dt          = 1.0 / 60
 )
 
 // Target is what a house has for Santa.
@@ -50,7 +54,8 @@ type House struct {
 	Target Target
 	TX, TY float64 // the chimney's top or the window's middle
 	Button Action
-	Done   int // a Nice house: 0 waiting, 1 a present, 2 perfect, -1 missed, -2 wrong button
+	Done   int     // a Nice house: 0 waiting, 1 a present, 2 perfect, -1 missed, -2 wrong button
+	Beat   float64 // a Nice house: when its present is to go, seconds into the tune
 
 	// A Naughty house's child: dark for Off, at the window for Warn, the
 	// torch up for On, round and round from Phase.
@@ -109,6 +114,8 @@ type Flight struct {
 	rng   *rand.Rand
 
 	t, cam float64 // seconds flown; the rooftops' scroll
+	tune   string  // the carol playing, and its clock: the music's own when
+	songT  float64 // it's playing, kept in step
 	sx, sy float64 // the sleigh on the screen
 	invuln float64
 	flash  float64
@@ -130,6 +137,8 @@ func NewFlight(r *Run, ci int) *Flight {
 	f := &Flight{run: r, city: ci, style: styleFor(cities[ci].Name), sx: -70, sy: 90}
 	f.rng = rand.New(rand.NewPCG(r.Seed, uint64(ci)*7919+17))
 	f.generate(r.Difficulty())
+	f.tune = fmt.Sprintf("flight%d", len(r.Order)%4)
+	f.setBeats()
 	return f
 }
 
@@ -240,9 +249,57 @@ func (f *Flight) generate(diff float64) {
 	}
 }
 
+// setBeats gives each house a present's going its moment: a note of the
+// melody about when its column passes the middle of the screen.
+func (f *Flight) setBeats() {
+	onsets, length := songs[f.tune].Onsets()
+	prev := -1.0
+	for i := range f.houses {
+		h := &f.houses[i]
+		if h.Target != Nice {
+			continue
+		}
+		want := 0.6 + (h.TX-passX)/scrollSpeed
+		best := math.Inf(1)
+		for loop := math.Floor(want/length) - 1; loop <= math.Floor(want/length)+1; loop++ {
+			for _, o := range onsets {
+				t := loop*length + o
+				if t > prev+0.6 && t > dropWindow && math.Abs(t-want) < math.Abs(best-want) {
+					best = t
+				}
+			}
+		}
+		h.Beat = best
+		prev = best
+	}
+}
+
+// grade is how a press so far off a beat went: its words, colour, points,
+// and its sound.
+func grade(off float64) (string, uint32, int, string) {
+	switch off = math.Abs(off); {
+	case off <= 0.05:
+		return "PERFECT!", 0xffd34dff, 150, "perfect"
+	case off <= 0.1:
+		return "GREAT", 0x7fdcffff, 125, "great"
+	case off <= 0.17:
+		return "GOOD", 0x7ee787ff, 100, "good"
+	}
+	return "OK", 0xb8c4a8ff, 70, "ok"
+}
+
 // Update flies a tick; true when the city's done.
 func (f *Flight) Update(in *Input) bool {
 	f.t += dt
+	// The tune's clock: on by the tick, drawn to the music's own.
+	f.songT += dt
+	if mt, ok := musicTime(); ok && musicID == f.tune {
+		if e := mt - f.songT; math.Abs(e) > 0.3 {
+			f.songT = mt
+		} else {
+			f.songT += e * 0.08
+		}
+	}
 	f.cam = math.Max(0, (f.t-0.6)*scrollSpeed)
 	// The sleigh flies in, then is the player's.
 	if f.t < 1.6 {
@@ -258,45 +315,54 @@ func (f *Flight) Update(in *Input) bool {
 
 	wx := f.cam + f.sx // the sleigh in the world
 	dropX := wx - 6    // the sack
-	// A face button: a present down the column it's over.
+	// A face button: a present down the column whose ring is closing, if
+	// the sleigh's near enough to throw it; graded by how near the beat.
 	for _, b := range faceButtons {
 		if !in.Pressed(b) {
 			continue
 		}
+		var hit *House
 		for i := range f.houses {
 			h := &f.houses[i]
-			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > dropReach {
+			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > throwReach ||
+				f.songT < h.Beat-dropWindow || f.songT > h.Beat+dropLate {
 				continue
 			}
-			if b != h.Button {
-				h.Done = -2
-				f.popup(h.TX, h.TY-20, "OOPS", rgba(0x9aa3b8ff))
-				playSound("miss")
-				break
+			if hit == nil || math.Abs(f.songT-h.Beat) < math.Abs(f.songT-hit.Beat) {
+				hit = h
 			}
-			h.Done = 1
-			pts := 100
-			if math.Abs(h.TX-dropX) <= perfectReach {
-				h.Done = 2
-				pts = 150
-				f.res.Perfect++
-				f.popup(h.TX, f.sy-18, "PERFECT!", rgba(0xffd34dff))
-			} else {
-				f.popup(h.TX, f.sy-18, "NICE", rgba(0x7ee787ff))
-			}
-			f.res.Presents++
-			f.res.Score += pts
-			f.falling = append(f.falling, Falling{X0: dropX, Y0: f.sy + 2, X1: h.TX, Y1: h.TY, House: h})
-			playSound("drop")
+		}
+		if hit == nil {
+			continue
+		}
+		h := hit
+		if b != h.Button {
+			h.Done = -2
+			f.popup(h.TX, f.sy-42, "OOPS", rgba(0x9aa3b8ff))
+			playSound("miss")
 			break
 		}
+		word, col, pts, snd := grade(f.songT - h.Beat)
+		h.Done = 1
+		if pts == 150 {
+			h.Done = 2
+			f.res.Perfect++
+		}
+		f.popup(h.TX, f.sy-42, word, rgba(col))
+		f.res.Presents++
+		f.res.Score += pts
+		f.falling = append(f.falling, Falling{X0: dropX, Y0: f.sy + 2, X1: h.TX, Y1: h.TY, House: h})
+		playSound(snd)
+		playSound("throw")
+		break
 	}
 	for i := range f.houses {
 		h := &f.houses[i]
 		switch h.Target {
 		case Nice:
-			if h.Done == 0 && h.TX < dropX-dropReach {
+			if h.Done == 0 && f.songT > h.Beat+dropLate {
 				h.Done = -1
+				f.popup(h.TX, h.TY-14, "MISS", rgba(0x9aa3b8ff))
 			}
 		case Naughty:
 			if h.Hit || f.invuln > 0 || h.lamp(f.t) != 2 {
@@ -312,6 +378,7 @@ func (f *Flight) Update(in *Input) bool {
 				f.flash = 0.5
 				f.popup(wx, f.sy-22, "NAUGHTY LIST!", rgba(0xff5a5aff))
 				playSound("naughty")
+				playSound("alarm")
 			}
 		}
 	}
@@ -334,7 +401,7 @@ func (f *Flight) Update(in *Input) bool {
 			case Milk:
 				f.res.Milk += 5
 			}
-			playSound("pickup")
+			playSound([]string{"candy", "cookie", "milk"}[g.Kind])
 			if f.hoCool <= 0 {
 				playSound("hohoho")
 				f.hoCool = 2.5
@@ -579,10 +646,31 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 		glowRect(dst, x-w, columnTop, 2*w, h.TY-columnTop, alpha(col, a))
 	}
 	if h.Done == 0 {
+		// The button rides the column down to the sleigh's height as its
+		// ring opens, the ring closing on it to the beat.
 		y := columnTop + 14 + math.Sin(f.t*3+h.TX)*2
-		near := math.Abs(h.TX-(f.cam+f.sx-6)) <= dropReach
+		p := (h.Beat - f.songT) / dropWindow // 1 as it opens, 0 on the beat
+		near := math.Abs(h.TX-(f.cam+f.sx-6)) <= throwReach
+		if p <= 1 {
+			k := clamp((1-p)/0.3, 0, 1)
+			k = k * k * (3 - 2*k)
+			y += (f.sy - 22 - y) * k
+			ring := 9 + 30*math.Max(p, 0)
+			a := 0.35
+			if near {
+				a = 0.95
+			}
+			a *= clamp((1-p)/0.15, 0, 1)
+			vector.StrokeCircle(dst, float32(x), float32(y), float32(9), 1, alpha(col, 0.5*a), true)
+			if p > -dropLate/dropWindow {
+				vector.StrokeCircle(dst, float32(x), float32(y), float32(ring), 2, alpha(col, a), true)
+			}
+			if p <= 0.02 && p > -0.08 {
+				circle(dst, x, y, 14, alpha(col, 0.35))
+			}
+		}
 		r := 7.0
-		if near {
+		if near && p <= 1 {
 			r = 9
 		}
 		drawGlyph(dst, h.Button, keyboard, x, y, r, 1)

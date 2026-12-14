@@ -54,6 +54,7 @@ var (
 	flagMute     = flag.Bool("mute", false, "no sound")
 	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
 	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
+	flagWavs     = flag.String("wavs", "", "write every tune and sound to this folder as WAVs and quit")
 	flagKids     = flag.Bool("kids", false, "every house a child awake")
 	flagShowcase = flag.Bool("showcase", false, "every other house one of the city's own buildings, in turn")
 )
@@ -63,6 +64,12 @@ func main() {
 	seed := *flagSeed
 	if seed == 0 {
 		seed = uint64(time.Now().UnixNano())
+	}
+	if *flagWavs != "" {
+		if err := writeWavs(*flagWavs); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *flagSim {
 		simulate(seed)
@@ -128,7 +135,7 @@ func (g *Game) toMap() {
 func (g *Game) toFlight(i int) {
 	g.state = StateFlight
 	g.flight = NewFlight(g.run, i)
-	playMusic("flight")
+	playMusic(g.flight.tune)
 }
 
 func (g *Game) toResults() {
