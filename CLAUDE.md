@@ -12,6 +12,9 @@ Santa's Christmas Eve: a world map with the real dawn sweeping west (the Decembe
 ## Working
 
 - Every action works on a gamepad (`input.go`), the keys mirroring it: WASD/arrows to fly, I/J/K/L the face buttons in their diamond (K is A, also Space).
-- Each city's look is a `Style` in `skyline.go`: sky, far hills, monuments drawn by a `Painter`, rooftop kind, chimneys or windows.
+- Each city's look is a `Style` in `skyline.go`: sky, far hills, monuments drawn by a `Painter`, rooftop kind, chimneys or windows, what its walls and roofs are made of. Its own buildings (a church, a pagoda, a brownstone) are `Special`s in `specials.go`, set among its houses now and then.
+- Landmarks and houses are drawn once each and baked into sprites (`sprites.go`): moonlight on their right and top edges, shade on the left, a material's texture by colour, and lights glowing with a halo. A light is a warm bright pixel or a near-white one; white walls are shaded, so keep wall colours under that. What moves goes in a `Monument`'s `Live`, drawn every frame.
+- The child at the window is drawn a pixel at a time in `kid.go`, animated from its torch's state.
+- Look flags: `-showcase` puts each of a city's special buildings in turn, `-kids` makes every house a child awake.
 - `make test` must pass (gofmt, vet, desktop and WASM builds). `make sim` plays whole nights by bot at five skills: check it after any timing or scoring change. `make shots` renders every city, the map and the screens to `shots/`; look at them after a visual change. One shot: `./bin/santa -mute -scene city -city Tokyo -shot out.png -frame 400`.
 - Voices are macOS `say` (`make voices`); bells and the carols (all public domain) are synthesised in `sound.go`.

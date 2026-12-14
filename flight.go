@@ -38,12 +38,14 @@ const (
 )
 
 type House struct {
-	X, W   float64 // world x of the left wall, and width
-	Top    float64 // screen y of the eave
-	Color  color.RGBA
-	Kind   int    // the roof's variety, the city's own
-	Seed   uint32 // which windows are lit
-	Lights bool   // Christmas lights along the eave
+	X, W    float64 // world x of the left wall, and width
+	Top     float64 // screen y of the eave
+	Color   color.RGBA
+	Kind    int    // the roof's variety, the city's own
+	Seed    uint32 // which windows are lit
+	Lights  bool   // Christmas lights along the eave
+	Special int    // one of the city's special buildings, from 1; 0 a house
+	spr     *ebiten.Image
 
 	Target Target
 	TX, TY float64 // the chimney's top or the window's middle
@@ -54,6 +56,7 @@ type House struct {
 	// torch up for On, round and round from Phase.
 	Off, Warn, On, Phase float64
 	Hit                  bool
+	hitAt                float64
 }
 
 // lamp is where a child's torch is at time t: 0 off, 1 at the window, 2 up.
@@ -134,19 +137,45 @@ func (f *Flight) generate(diff float64) {
 	rng, st := f.rng, f.style
 	// The rooftops.
 	last := -1000.0
+	showcase := 0
 	for x := -10.0; x < levelLen+ScreenW; {
 		w := 46 + rng.Float64()*44
 		h := House{X: x, W: w, Top: 188 + rng.Float64()*28, Kind: rng.IntN(4), Seed: rng.Uint32(),
 			Color: st.Facades[rng.IntN(len(st.Facades))], Lights: st.Lights && rng.Float64() < 0.4}
+		if *flagShowcase && len(st.Specials) > 0 && x > 60 && (len(f.houses) == 0 || f.houses[len(f.houses)-1].Special == 0) {
+			h.Special = 1 + showcase%len(st.Specials)
+			showcase++
+			sp := st.Specials[h.Special-1]
+			w, h.W, h.Top, h.Lights = sp.W, sp.W, ScreenH-sp.H, false
+		} else
+		// Now and then one of the city's own buildings, never two together.
+		if n := len(st.Specials); n > 0 && x > 200 && rng.Float64() < 0.22 && (len(f.houses) == 0 || f.houses[len(f.houses)-1].Special == 0) {
+			h.Special = 1 + rng.IntN(n)
+			if st.Specials[h.Special-1].NoTarget && rng.Float64() < 0.6 {
+				h.Special = 1 + rng.IntN(n)
+			}
+			sp := st.Specials[h.Special-1]
+			w = sp.W
+			h.W = w
+			h.Top = ScreenH - sp.H
+			h.Lights = false
+		}
 		mid := x + w/2
-		if mid > firstTarget && mid < levelLen && mid-last > 96 {
+		if mid > firstTarget && mid < levelLen && mid-last > 96 && !(h.Special > 0 && st.Specials[h.Special-1].NoTarget) {
 			roll := rng.Float64()
 			naughty := 0.2 + 0.15*diff
+			if *flagKids {
+				naughty = 1
+			}
 			switch {
 			case roll < naughty:
 				h.Target = Naughty
 				h.TX = mid + (rng.Float64()-0.5)*w*0.3
-				h.TY = h.Top + 14
+				h.TY = h.Top + 19
+				if h.Special > 0 {
+					sp := st.Specials[h.Special-1]
+					h.TX, h.TY = x+sp.Win[0], ScreenH-sp.Win[1]
+				}
 				h.Off = 1.0 + rng.Float64()*0.8 - 0.3*diff
 				h.Warn = 0.65 - 0.15*diff
 				h.On = 1.1 + rng.Float64()*0.5 + 0.3*diff
@@ -155,7 +184,10 @@ func (f *Flight) generate(diff float64) {
 			case roll < naughty+0.62:
 				h.Target = Nice
 				h.Button = faceButtons[rng.IntN(4)]
-				if st.Chimneys {
+				if h.Special > 0 {
+					sp := st.Specials[h.Special-1]
+					h.TX, h.TY = x+sp.Win[0], ScreenH-sp.Win[1]
+				} else if st.Chimneys {
 					h.TX = x + w*(0.25+0.5*rng.Float64())
 					h.TY = h.Top - roofRise(st, &h, h.TX) - 9
 				} else {
@@ -273,6 +305,7 @@ func (f *Flight) Update(in *Input) bool {
 			x0, x1, _ := f.beamAt(h, f.sy)
 			if f.sx+12 > x0 && f.sx-16 < x1 {
 				h.Hit = true
+				h.hitAt = f.t
 				f.res.Naughty++
 				f.res.Score -= 100
 				f.invuln = 1.2
@@ -409,11 +442,16 @@ func (f *Flight) Draw(dst *ebiten.Image, keyboard bool) {
 	if st.Far != nil {
 		st.Far(dst, f.cam*0.06, st)
 	}
-	for _, m := range st.Monuments {
+	for i := range st.Monuments {
+		m := &st.Monuments[i]
 		x := m.X - f.cam*0.2
 		if x > -200 && x < ScreenW+200 {
-			p := &Painter{dst: dst, x: x, base: 206, s: st.Sil, l: st.Light, t: f.t}
-			m.Draw(p)
+			op := &ebiten.DrawImageOptions{}
+			op.GeoM.Translate(math.Round(x-monOX), 206-monOY)
+			dst.DrawImage(monumentSprite(m, st), op)
+			if m.Live != nil {
+				m.Live(&Painter{dst: dst, x: math.Round(x), base: 206, s: st.Sil, l: st.Light, t: f.t})
+			}
 		}
 	}
 	f.drawMid(dst)
@@ -487,17 +525,6 @@ func (f *Flight) drawHouses(dst *ebiten.Image, keyboard bool) {
 			f.drawColumn(dst, h, keyboard)
 		case Naughty:
 			switch h.lamp(f.t) {
-			case 2: // the torch up: a cone of light, fading as it goes up
-				fl := 0.9 + 0.1*math.Sin(f.t*31+h.TX)
-				for y := h.TY; y > columnTop; y -= 4 {
-					l, r, _ := f.beamAt(h, y)
-					l2, r2, _ := f.beamAt(h, y-4)
-					fade := fl * (1 - 0.55*(h.TY-y)/(h.TY-columnTop))
-					poly(dst, alpha(rgba(0xffd23cff), 0.85*fade), l, y, r, y, r2, y-4, l2, y-4)
-					m, m2 := (l+r)/2, (l2+r2)/2
-					q, q2 := (r-l)/4, (r2-l2)/4
-					poly(dst, alpha(rgba(0xfff09aff), 0.9*fade), m-q, y, m+q, y, m2+q2, y-4, m2-q2, y-4)
-				}
 			case 1: // about to: the beam's edges, faint, where it'll be
 				for y := h.TY; y > columnTop; y -= 6 {
 					l, r, _ := f.beamAt(h, y)
@@ -513,9 +540,24 @@ func (f *Flight) drawHouses(dst *ebiten.Image, keyboard bool) {
 		if x > ScreenW+10 || x+h.W < -10 {
 			continue
 		}
-		drawHouse(dst, st, h, x, f.t)
+		if h.spr == nil {
+			h.spr = houseSprite(h, st)
+		}
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Translate(math.Round(x)-houseOX, h.Top-houseOY)
+		dst.DrawImage(h.spr, op)
+		if h.Lights {
+			drawLights(dst, st, h, math.Round(x), f.t)
+		}
 		if h.Target == Naughty {
 			f.drawChild(dst, h)
+		}
+	}
+	// Torchlight over everything but the sleigh.
+	for i := range f.houses {
+		h := &f.houses[i]
+		if x := h.TX - f.cam; h.Target == Naughty && x > -40 && x < ScreenW+40 && h.lamp(f.t) == 2 {
+			f.drawBeam(dst, h)
 		}
 	}
 }
@@ -544,27 +586,6 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 			r = 9
 		}
 		drawGlyph(dst, h.Button, keyboard, x, y, r, 1)
-	}
-}
-
-func (f *Flight) drawChild(dst *ebiten.Image, h *House) {
-	x := h.TX - f.cam
-	y := h.TY
-	l := h.lamp(f.t)
-	if l == 0 {
-		rect(dst, x-5, y-6, 10, 12, rgba(0x1a1f33ff))
-		return
-	}
-	rect(dst, x-5, y-6, 10, 12, rgba(0xffd98aff))
-	// The child, peeking, then the torch.
-	circle(dst, x, y+1, 3, rgba(0xf1c27dff))
-	rect(dst, x-3, y-3, 6, 2, rgba(0x6b3e26ff))
-	rect(dst, x-3, y+4, 6, 2, rgba(0x4c7bd9ff))
-	if l == 2 {
-		rect(dst, x+2, y-5, 2, 5, rgba(0x333333ff))
-		circle(dst, x+3, y-6, 2, rgba(0xfffbd8ff))
-	} else if int(f.t*8)%2 == 0 {
-		drawText(dst, "!", x+8, y-14, 8, rgba(0xff5a5aff), AlignCenter)
 	}
 }
 

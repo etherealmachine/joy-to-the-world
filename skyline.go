@@ -22,7 +22,8 @@ const (
 // Monument is a landmark on the skyline, X along the layer behind.
 type Monument struct {
 	X    float64
-	Draw func(p *Painter)
+	Draw func(p *Painter) // drawn once, into its sprite
+	Live func(p *Painter) // drawn over it every frame: what blinks or turns
 }
 
 // Style is how a city looks: its sky, its far hills, its landmarks, its
@@ -44,6 +45,8 @@ type Style struct {
 	Palms          bool
 	Fog            bool
 	Window         color.RGBA
+	Wall, RoofMat  Material  // what the houses are built of
+	Specials       []Special // the city's own buildings, among its houses
 }
 
 // Painter draws a landmark about its foot: dx across from its middle, h
@@ -211,16 +214,20 @@ func drawHouse(dst *ebiten.Image, st *Style, h *House, x, t float64) {
 			vector.StrokeCircle(dst, float32(wx), float32(h.TY-10), 3, 1.5, rgba(0x2e8b3aff), false)
 		}
 	}
-	if h.Lights {
-		for dx := 2.0; dx < w-1; dx += 4 {
-			ly := top + 1
-			if st.Roof == Gable {
-				ly = top - 1
-			}
-			k := int(dx/4+t*3) % 4
-			c := []uint32{0xff4040ff, 0x40ff60ff, 0xffd040ff, 0x40a0ffff}[k]
-			rect(dst, x+dx, ly, 1, 1, rgba(c))
+}
+
+// drawLights strings Christmas lights along a house's eave, chasing.
+func drawLights(dst *ebiten.Image, st *Style, h *House, x, t float64) {
+	top, w := h.Top, h.W
+	for dx := 2.0; dx < w-1; dx += 4 {
+		ly := top + 1
+		if st.Roof == Gable {
+			ly = top - 1
 		}
+		k := int(dx/4+t*3) % 4
+		c := []uint32{0xff4040ff, 0x40ff60ff, 0xffd040ff, 0x40a0ffff}[k]
+		rect(dst, x+dx, ly, 1, 1, rgba(c))
+		rect(dst, x+dx-1, ly-1, 3, 3, alpha(rgba(c), 0.18))
 	}
 }
 
@@ -288,7 +295,7 @@ func init() {
 			if p.twinkle(1) {
 				p.RC(rgba(0xff4040ff), -1, 150, 2, 2)
 			}
-		}}, {640, func(p *Painter) { // the Harbour Bridge
+		}, nil}, {640, func(p *Painter) { // the Harbour Bridge
 			p.R(-90, 20, 180, 3)
 			for i := -80.0; i <= 80; i += 8 {
 				hgt := 20 + 18*(1-math.Abs(i)/80)
@@ -296,7 +303,7 @@ func init() {
 			}
 			p.LC(p.s, -80, 22, 0, 40, 2)
 			p.LC(p.s, 0, 40, 80, 22, 2)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0d1426ff), Light: warm, Mid: rgba(0x18264aff), MidLit: rgba(0xffcf6a90),
 		Facades: []color.RGBA{rgba(0xe8e4dcff), rgba(0xd8d0c0ff), rgba(0xc8d4dcff)}, Roof: Gable, RoofCol: rgba(0xa83a3aff),
 		Chimneys: true, Lights: true, Window: warm}
@@ -311,7 +318,7 @@ func init() {
 				p.PC(shade, s[0], 10, s[0]+s[1]*0.3, s[2]+10, s[0]+s[1], 10)
 				p.PC(sail, s[0]+s[1]*0.15, 10, s[0]+s[1]*0.3, s[2]+10, s[0]+s[1], 10)
 			}
-		}}, {700, func(p *Painter) { // the Harbour Bridge
+		}, nil}, {700, func(p *Painter) { // the Harbour Bridge
 			p.R(-110, 0, 16, 46)
 			p.R(94, 0, 16, 46)
 			p.R(-110, 26, 220, 3)
@@ -327,12 +334,12 @@ func init() {
 					p.RC(p.l, i, 27+52*(1-(i/94)*(i/94)), 1, 1)
 				}
 			}
-		}}, {950, func(p *Painter) { // Sydney Tower
+		}, nil}, {950, func(p *Painter) { // Sydney Tower
 			p.R(-2, 0, 4, 110)
 			p.EC(p.s, 0, 110, 10, 8, false)
 			p.RC(p.l, -8, 109, 16, 2)
 			p.R(-1, 118, 2, 24)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1428ff), Light: warm, Mid: rgba(0x172a50ff), MidLit: rgba(0xffcf6a90),
 		Facades: []color.RGBA{rgba(0xa8603aff), rgba(0xc88a5aff), rgba(0xe0d0b0ff)}, Roof: Hip, RoofCol: rgba(0xb0502aff),
 		Chimneys: true, Palms: true, Window: warm}
@@ -355,7 +362,7 @@ func init() {
 				hw := 18 - h*0.14
 				p.LC(white, -hw, h, hw, h, 1)
 			}
-		}}, {700, func(p *Painter) { // Skytree
+		}, nil}, {700, func(p *Painter) { // Skytree
 			p.P(-9, 0, 9, 0, 3, 150, -3, 150)
 			p.RC(rgba(0x8ab8ffff), -6, 108, 12, 6)
 			p.RC(rgba(0x8ab8ffff), -4, 134, 8, 3)
@@ -363,7 +370,7 @@ func init() {
 			for h := 6.0; h < 150; h += 12 {
 				p.RC(rgba(0x6a8ae0ff), -0.5, h, 1, 4)
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0d0b22ff), Light: rgba(0xffd0a0ff), Mid: rgba(0x221a46ff), MidLit: rgba(0xff9ad590),
 		Facades: []color.RGBA{rgba(0xd8d4ccff), rgba(0xb8b0a4ff), rgba(0xc8c0b8ff)}, Roof: Curved, RoofCol: rgba(0x3e4654ff),
 		Lights: true, Window: rgba(0xfff0c8ff)}
@@ -383,11 +390,11 @@ func init() {
 			if p.twinkle(4) {
 				p.RC(rgba(0xff4040ff), -1, 127, 2, 2)
 			}
-		}}, {720, func(p *Painter) { // Lotte World Tower
+		}, nil}, {720, func(p *Painter) { // Lotte World Tower
 			p.P(-12, 0, 12, 0, 2, 150, -2, 150)
 			p.RC(p.l, -1, 10, 2, 136)
 			p.Win(-10, 0, 20, 100, 7, p.l)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1426ff), Light: rgba(0xfff0c8ff), Mid: rgba(0x1a2a48ff), MidLit: rgba(0xffe0a090),
 		Facades: []color.RGBA{rgba(0xd8d8d0ff), rgba(0xb0a898ff)}, Roof: Curved, RoofCol: rgba(0x2a2e38ff),
 		Snow: true, Lights: true, Window: warm}
@@ -408,19 +415,19 @@ func init() {
 			p.RC(red, -8, 47, 16, 7)
 			p.PC(blue, -14, 54, 14, 54, 0, 68)
 			p.CC(gold, 0, 70, 2)
-		}}, {640, func(p *Painter) { // the Gate of Heavenly Peace
+		}, nil}, {640, func(p *Painter) { // the Gate of Heavenly Peace
 			red := rgba(0x9a2a24ff)
 			p.RC(red, -60, 0, 120, 26)
 			p.RC(p.s, -8, 0, 16, 14)
 			p.PC(rgba(0xc89a3aff), -70, 26, 70, 26, 74, 30, 58, 36, -58, 36, -74, 30)
 			p.RC(red, -46, 36, 92, 10)
 			p.PC(rgba(0xc89a3aff), -56, 46, 56, 46, 60, 50, 40, 58, -40, 58, -60, 50)
-		}}, {920, func(p *Painter) { // CCTV's loop
+		}, nil}, {920, func(p *Painter) { // CCTV's loop
 			p.P(-30, 0, -16, 0, -12, 110, -26, 110)
 			p.P(14, 0, 28, 0, 24, 90, 10, 90)
 			p.P(-26, 110, 24, 90, 24, 72, -12, 92)
 			p.Win(-26, 10, 12, 90, 3, p.l)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e0c1eff), Light: warm, Mid: rgba(0x241e3aff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0x8a8a8aff), rgba(0x9a9488ff), rgba(0x7a7c80ff)}, Roof: Curved, RoofCol: rgba(0x3a3c42ff),
 		Lights: true, Window: rgba(0xffb070ff)}
@@ -438,17 +445,17 @@ func init() {
 			p.LC(rgba(0xe8f0ffff), 14, 40, -14, 80, 1)
 			p.R(-1, 120, 1, 26)
 			p.R(4, 116, 1, 24)
-		}}, {500, func(p *Painter) { // a cluster of towers, in neon
+		}, nil}, {500, func(p *Painter) { // a cluster of towers, in neon
 			for i, d := range [][3]float64{{-60, 14, 90}, {-44, 18, 120}, {-24, 12, 76}, {-10, 20, 104}, {12, 16, 130}, {30, 14, 84}, {46, 18, 110}} {
 				tower(p, d[0], d[1], d[2], uint32(i*31+5))
 				c := []uint32{0xff4fa0ff, 0x4fd0ffff, 0xb070ffff}[i%3]
 				p.RC(rgba(c), d[0], d[2]-6, d[1], 2)
 			}
-		}}, {800, func(p *Painter) { // IFC
+		}, nil}, {800, func(p *Painter) { // IFC
 			p.R(-12, 0, 24, 140)
 			p.P(-12, 140, 12, 140, 7, 162, -7, 162)
 			p.Win(-12, 0, 24, 140, 11, p.l)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0a20ff), Light: rgba(0xd0e4ffff), Mid: rgba(0x221840ff), MidLit: rgba(0xffa0e090),
 		Facades: []color.RGBA{rgba(0xc8d8d0ff), rgba(0xe0d0b8ff), rgba(0xb8c0d0ff)}, Roof: Flat, RoofCol: rgba(0x4a4a58ff),
 		Lights: true, Window: rgba(0xe8f0ffff)}
@@ -466,14 +473,14 @@ func init() {
 				p.PC(c, dx-10, 0, dx+10, 0, dx+2, 54, dx-2, 54)
 				p.RC(rgba(0xf5d76eff), dx-6, 24, 12, 2)
 			}
-		}}, {700, func(p *Painter) { // the Grand Palace's roofs
+		}, nil}, {700, func(p *Painter) { // the Grand Palace's roofs
 			gold, green, orange := rgba(0xf5c040ff), rgba(0x2e7a4aff), rgba(0xd0582aff)
 			p.RC(rgba(0xe8e0d0ff), -60, 0, 120, 26)
 			p.PC(orange, -64, 26, 64, 26, 0, 58)
 			p.PC(green, -46, 26, 46, 26, 0, 50)
 			p.PC(orange, -30, 40, 30, 40, 0, 64)
 			p.PC(gold, -4, 60, 4, 60, 0, 96)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1028ff), Light: warm, Mid: rgba(0x1c2448ff), MidLit: rgba(0xffd88a90),
 		Facades: []color.RGBA{rgba(0xe8e4d8ff), rgba(0x6fb0a8ff), rgba(0xd8c090ff)}, Roof: Curved, RoofCol: rgba(0xc0582aff),
 		Palms: true, Lights: true, Window: warm}
@@ -491,7 +498,7 @@ func init() {
 				p.EC(c, dx+5, 64, 5, 5, true)
 			}
 			p.Win(-38, 30, 20, 20, 3, warm)
-		}}, {680, func(p *Painter) { // the Taj hotel
+		}, nil}, {680, func(p *Painter) { // the Taj hotel
 			c := rgba(0xd8c0a0ff)
 			p.RC(c, -70, 0, 140, 50)
 			p.Win(-70, 0, 140, 50, 9, warm)
@@ -499,7 +506,7 @@ func init() {
 			for _, dx := range []float64{-50, -26, 26, 50} {
 				p.EC(rgba(0xb0503aff), dx, 50, 7, 9, true)
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e0c24ff), Light: warm, Mid: rgba(0x201c44ff), MidLit: rgba(0xffc87090),
 		Facades: []color.RGBA{rgba(0xe0a050ff), rgba(0x6fa8c0ff), rgba(0xd06a6aff), rgba(0xe8d8b8ff)}, Roof: Flat, RoofCol: rgba(0x5a5048ff),
 		Palms: true, Lights: true, Window: rgba(0xffc070ff)}
@@ -521,12 +528,12 @@ func init() {
 			if p.twinkle(3) {
 				p.RC(rgba(0xff4040ff), -0.5, 184, 1, 2)
 			}
-		}}, {720, func(p *Painter) { // Burj Al Arab
+		}, nil}, {720, func(p *Painter) { // Burj Al Arab
 			p.PC(rgba(0xe8eef8ff), -18, 0, -12, 100, 6, 92, 20, 60, 18, 0)
 			p.PC(p.s, -18, 0, -12, 100, -8, 100, -10, 0)
 			p.EC(p.s, 14, 74, 8, 2, false)
 			p.RC(rgba(0x8a5cffff), -6, 20, 20, 50)
-		}}},
+		}, nil}},
 		Sil: rgba(0x100c26ff), Light: rgba(0xfff0d8ff), Mid: rgba(0x261c48ff), MidLit: rgba(0xfff0c090),
 		Facades: []color.RGBA{rgba(0xe8dcc0ff), rgba(0xf0e8d8ff), rgba(0xd8c8a8ff)}, Roof: Flat, RoofCol: rgba(0xc8b898ff),
 		Palms: true, Window: rgba(0xfff0d0ff)}
@@ -544,7 +551,7 @@ func init() {
 			onion(p, 28, 64, 10, rgba(0x3a6ad0ff))
 			onion(p, -44, 54, 8, rgba(0xe04a3aff))
 			onion(p, 44, 54, 8, rgba(0x40b0a0ff))
-		}}, {660, func(p *Painter) { // the Spasskaya Tower
+		}, nil}, {660, func(p *Painter) { // the Spasskaya Tower
 			brick := rgba(0x8a2e24ff)
 			p.RC(brick, -80, 0, 160, 22)
 			for dx := -80.0; dx < 80; dx += 8 {
@@ -555,7 +562,7 @@ func init() {
 			p.CC(rgba(0xf5e8c0ff), 0, 74, 5)
 			p.PC(rgba(0x2e6a4aff), -7, 86, 7, 86, 0, 120)
 			p.CC(rgba(0xff2a2aff), 0, 123, 3)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1020ff), Light: warm, Mid: rgba(0x1c2640ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xc9a86aff), rgba(0xa3b4c4ff), rgba(0xd8c8b0ff), rgba(0xb88a7aff)}, Roof: Gable, RoofCol: rgba(0x3d5e4aff),
 		Chimneys: true, Snow: true, Lights: true, Window: warm}
@@ -573,7 +580,7 @@ func init() {
 					p.RC(rgba(0xffc070ff), dx, 4+row*18, 5, 10)
 				}
 			}
-		}}, {700, func(p *Painter) { // St Peter's
+		}, nil}, {700, func(p *Painter) { // St Peter's
 			c := rgba(0x9a9a9aff)
 			p.R(-50, 0, 100, 34)
 			p.RC(c, -24, 34, 48, 22)
@@ -584,7 +591,7 @@ func init() {
 			for dx := -44.0; dx < 44; dx += 8 {
 				p.RC(rgba(0xffd08aff), dx, 6, 2, 22)
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x100c1eff), Light: warm, Mid: rgba(0x241c38ff), MidLit: rgba(0xffc87a90),
 		Facades: []color.RGBA{rgba(0xc8803aff), rgba(0xd8a060ff), rgba(0xb86a3aff), rgba(0xe0c090ff)}, Roof: Hip, RoofCol: rgba(0xa0482aff),
 		Chimneys: true, Lights: true, Window: warm}
@@ -598,13 +605,16 @@ func init() {
 			p.RC(p.s, -16, 44, 32, 3)
 			p.RC(p.s, -7, 96, 14, 2)
 			p.RC(gold, -1, 142, 2, 8)
-			// It sparkles on the hour.
-			for k := 0.0; k < 14; k++ {
-				if p.twinkle(k) && int(p.t)%6 < 3 {
-					hh := 10 + k*9
-					p.RC(rgba(0xffffffff), (math.Sin(k*3.7))*(26-hh*0.16), hh, 1, 1)
+		}, func(p *Painter) {
+			// It sparkles on the hour, and the beacon turns.
+			for k := 0.0; k < 24; k++ {
+				if p.twinkle(k) && int(p.t)%8 < 4 {
+					hh := 6 + k*5.6
+					p.RC(rgba(0xffffffff), (math.Sin(k*3.7))*(26-hh*0.17), hh, 1, 1)
 				}
 			}
+			a := math.Sin(p.t * 0.8)
+			p.LC(rgba(0xfff4c060), 0, 150, a*90, 150+30*math.Abs(math.Cos(p.t*0.8)), 3)
 		}}, {640, func(p *Painter) { // Sacré-Cœur
 			c := rgba(0xe8e4dcff)
 			p.EC(p.s, 0, 0, 90, 30, true)
@@ -615,13 +625,13 @@ func init() {
 			p.EC(c, 22, 46, 7, 10, true)
 			p.RC(c, 32, 26, 8, 40)
 			p.EC(c, 36, 66, 4, 6, true)
-		}}, {920, func(p *Painter) { // the Arc de Triomphe
+		}, nil}, {920, func(p *Painter) { // the Arc de Triomphe
 			c := rgba(0xc8bca0ff)
 			p.RC(c, -24, 0, 48, 46)
 			p.EC(p.s, 0, 22, 8, 10, false)
 			p.RC(p.s, -8, 0, 16, 22)
 			p.RC(rgba(0xa89c80ff), -24, 40, 48, 2)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1022ff), Light: warm, Mid: rgba(0x1c2444ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xc9b89aff), rgba(0xb8a888ff), rgba(0xd8ccb0ff)}, Roof: Mansard, RoofCol: rgba(0x5a6470ff),
 		Chimneys: true, Lights: true, Window: warm}
@@ -641,22 +651,24 @@ func init() {
 			p.LC(p.s, 0, 80, 3, 80, 1)
 			p.RC(c, -8, 92, 16, 12)
 			p.PC(p.s, -9, 104, 9, 104, 0, 136)
-		}}, {600, func(p *Painter) { // the London Eye
+		}, nil}, {600, func(p *Painter) { // the London Eye
 			cx, cy, r := 0.0, 64.0, 54.0
 			for a := 0.0; a < 2*math.Pi; a += math.Pi / 8 {
 				p.LC(rgba(0x6a7aa0ff), cx, cy, cx+r*math.Cos(a), cy+r*math.Sin(a), 1)
 			}
 			vector.StrokeCircle(p.dst, float32(p.x+cx), float32(p.base-cy), float32(r), 2, rgba(0x9ab0e0ff), false)
-			for a := p.t * 0.05; a < p.t*0.05+2*math.Pi; a += math.Pi / 8 {
-				p.CC(rgba(0xff6ad0ff), cx+r*math.Cos(a), cy+r*math.Sin(a), 2)
-			}
 			p.LC(p.s, -20, 0, 0, 64, 3)
 			p.LC(p.s, 20, 0, 0, 64, 3)
+		}, func(p *Painter) {
+			cx, cy, r := 0.0, 64.0, 54.0
+			for a := p.t * 0.05; a < p.t*0.05+2*math.Pi-0.01; a += math.Pi / 8 {
+				p.CC(rgba(0xff6ad0ff), cx+r*math.Cos(a), cy+r*math.Sin(a), 2)
+			}
 		}}, {880, func(p *Painter) { // the Shard
 			p.PC(rgba(0x3a4a68ff), -18, 0, 18, 0, 3, 150, -3, 150)
 			p.LC(rgba(0x8ab0e8ff), -14, 10, -2, 140, 1)
 			p.LC(rgba(0x8ab0e8ff), 12, 10, 2, 140, 1)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e1018ff), Light: warm, Mid: rgba(0x232838ff), MidLit: rgba(0xffd08a80),
 		Facades: []color.RGBA{rgba(0x7a3b2eff), rgba(0x8c4a32ff), rgba(0x6e4a3aff), rgba(0xd8d0c0ff)}, Roof: Gable, RoofCol: rgba(0x3a3f4aff),
 		Chimneys: true, Lights: true, Window: warm}
@@ -673,8 +685,9 @@ func init() {
 				5, 70, 12, 70, 12, 48, 20, 48, 20, 32, 28, 32, 28, 18, 36, 18, 36, 0)
 			p.RC(rgba(0xfff0c8ff), -2, 74, 4, 6)
 			p.R(-0.5, 116, 1, 6)
-		}}, {720, func(p *Painter) { // Harpa, its glass lit
+		}, nil}, {720, func(p *Painter) { // Harpa, its glass lit
 			p.PC(rgba(0x1a2a40ff), -50, 0, 50, 0, 46, 30, 10, 44, -40, 34)
+		}, func(p *Painter) {
 			for i := 0.0; i < 8; i++ {
 				c := []uint32{0x48f0a0a0, 0x60c0ffa0, 0xb080ffa0}[int(i+p.t)%3]
 				p.RC(rgba(c), -44+i*11, 4, 8, 22)
@@ -698,14 +711,14 @@ func init() {
 			p.R(-1, 98, 2, 12)
 			p.R(-40, 0, 30, 24)
 			p.EC(p.s, -25, 24, 14, 12, true)
-		}}, {700, func(p *Painter) { // acacias
+		}, nil}, {700, func(p *Painter) { // acacias
 			for _, dx := range []float64{-50, 10, 60} {
 				p.R(dx-1, 0, 3, 30)
 				p.LC(p.s, dx, 24, dx-10, 34, 2)
 				p.LC(p.s, dx, 24, dx+10, 34, 2)
 				p.EC(p.s, dx, 36, 22, 6, false)
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0e1eff), Light: warm, Mid: rgba(0x1e2240ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xd8a070ff), rgba(0x8ab8a0ff), rgba(0xe0d0b0ff)}, Roof: Gable, RoofCol: rgba(0x8a8f96ff),
 		Lights: true, Window: warm}
@@ -730,12 +743,12 @@ func init() {
 				p.PC(c, dx, 104, dx+4, 104, dx+2, 118)
 				p.RC(warm, dx, 80, 4, 2)
 			}
-		}}, {800, func(p *Painter) { // Cairo Tower
+		}, nil}, {800, func(p *Painter) { // Cairo Tower
 			p.R(-5, 0, 10, 104)
 			p.PC(p.s, -5, 98, 5, 98, 10, 114, -10, 114)
 			p.RC(rgba(0x60c0ffff), -9, 108, 18, 2)
 			p.R(-1, 114, 2, 16)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e0e1eff), Light: warm, Mid: rgba(0x1c2244ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xc8a878ff), rgba(0xa88a60ff), rgba(0xd8c0a0ff)}, Roof: Flat, RoofCol: rgba(0x8a7a60ff),
 		Lights: true, Window: warm}
@@ -746,23 +759,26 @@ func init() {
 			c := farColor(st)
 			poly(d, c, 20-off, 206, 70-off, 120, 290-off, 116, 340-off, 160, 380-off, 206)
 			poly(d, c, 380-off, 206, 430-off, 130, 450-off, 126, 500-off, 206)
-			// The tablecloth, cloud spilling over the top.
-			for x := 76.0; x < 290; x += 12 {
-				ellipse(d, x-off, 117, 9, 4, rgba(0xc8d4e8b0), false)
+			// The tablecloth: cloud lying on the top, spilling over the
+			// front in soft tongues.
+			for x := 70.0; x < 296; x += 3 {
+				r := 6 + 3*math.Sin(x*0.37)
+				ellipse(d, x-off, 116-r*0.3, r, r*0.6, rgba(0xd8e0f014), false)
 			}
-			for _, x := range []float64{90, 150, 210, 260} {
-				poly(d, rgba(0xc8d4e870), x-8-off, 118, x+8-off, 118, x+4-off, 140, x-4-off, 140)
+			for x := 86.0; x < 280; x += 6 {
+				l := 10 + 10*math.Abs(math.Sin(x*0.13))
+				ellipse(d, x-off, 118+l/2, 4, l/2+2, rgba(0xd8e0f00e), false)
 			}
 		},
 		Monuments: []Monument{{520, func(p *Painter) { // the stadium
 			p.EC(rgba(0xe8eef8ff), 0, 14, 70, 16, false)
 			p.EC(p.s, 0, 12, 64, 12, false)
-		}}, {840, func(p *Painter) { // the Clock Tower
+		}, nil}, {840, func(p *Painter) { // the Clock Tower
 			c := rgba(0xb84a3aff)
 			p.RC(c, -6, 0, 12, 44)
 			p.CC(rgba(0xfff2c0ff), 0, 36, 3)
 			p.PC(p.s, -8, 44, 8, 44, 0, 56)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c1428ff), Light: warm, Mid: rgba(0x18284eff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xf06a9aff), rgba(0x6ad0a0ff), rgba(0x6a9af0ff), rgba(0xf0d060ff)}, Roof: Flat, RoofCol: rgba(0x6a6a70ff),
 		Lights: true, Window: warm}
@@ -773,11 +789,11 @@ func init() {
 			p.RC(rgba(0x8a8a8aff), -60, 0, 120, 22)
 			p.EC(rgba(0xa8a8a0ff), 0, 22, 56, 22, true)
 			p.RC(p.s, -56, 20, 112, 3)
-		}}, {660, func(p *Painter) { // the towers of the Marina
+		}, nil}, {660, func(p *Painter) { // the towers of the Marina
 			for i, d := range [][3]float64{{-50, 18, 80}, {-28, 22, 104}, {-2, 16, 70}, {18, 20, 116}, {42, 16, 86}} {
 				tower(p, d[0], d[1], d[2], uint32(i*13+1))
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e0c20ff), Light: warm, Mid: rgba(0x1e1e42ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xb0a898ff), rgba(0xd8c8a0ff), rgba(0x9ab8c8ff)}, Roof: Gable, RoofCol: rgba(0x7a5a4aff),
 		Palms: true, Lights: true, Window: warm}
@@ -791,12 +807,12 @@ func init() {
 			p.RC(w, -3, 132, 6, 22)
 			p.RC(w, -14, 148, 28, 3)
 			p.CC(w, 0, 157, 2.5)
-		}}, {720, func(p *Painter) { // Sugarloaf, the cable car
+		}, nil}, {720, func(p *Painter) { // Sugarloaf, the cable car
 			p.EC(p.s, 0, 0, 32, 92, true)
 			p.EC(p.s, -70, 0, 26, 50, true)
 			p.LC(rgba(0x6a6a80ff), -70, 50, 0, 92, 1)
 			p.RC(rgba(0xff5050ff), -36, 70, 4, 3)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0c22ff), Light: warm, Mid: rgba(0x201c48ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xf06a5aff), rgba(0x5ad0b0ff), rgba(0xf0c050ff), rgba(0x9a7af0ff)}, Roof: Flat, RoofCol: rgba(0x6a5a50ff),
 		Palms: true, Lights: true, Window: warm}
@@ -806,20 +822,20 @@ func init() {
 		Monuments: []Monument{{320, func(p *Painter) { // the Obelisco
 			p.PC(rgba(0xe8e4dcff), -7, 0, 7, 0, 4, 112, 0, 122, -4, 112)
 			p.RC(rgba(0xffe080ff), -1, 108, 2, 2)
-		}}, {660, func(p *Painter) { // the Congress
+		}, nil}, {660, func(p *Painter) { // the Congress
 			c := rgba(0x9aa0a0ff)
 			p.RC(c, -60, 0, 120, 36)
 			p.Win(-60, 2, 120, 32, 4, warm)
 			p.RC(c, -16, 36, 32, 16)
 			p.EC(rgba(0x5a9a7aff), 0, 52, 18, 26, true)
 			p.RC(c, -2, 76, 4, 10)
-		}}, {940, func(p *Painter) { // the Puente de la Mujer
+		}, nil}, {940, func(p *Painter) { // the Puente de la Mujer
 			p.RC(p.s, -60, 0, 120, 4)
 			p.LC(rgba(0xe8e4dcff), 0, 4, 40, 70, 3)
 			for k := 0.0; k < 6; k++ {
 				p.LC(rgba(0xc8c4bcff), 4+k*6, 10+k*10, -20-k*6, 4, 1)
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0e22ff), Light: warm, Mid: rgba(0x1c2448ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xd0c4b0ff), rgba(0xb8ac98ff), rgba(0xe0d8c8ff)}, Roof: Mansard, RoofCol: rgba(0x4a5260ff),
 		Lights: true, Window: warm}
@@ -835,7 +851,7 @@ func init() {
 			p.RC(g, 3, 58, 2.5, 18)
 			p.CC(rgba(0xffd34dff), 4, 79, 3)
 			p.CC(rgba(0xffd34d50), 4, 79, 6)
-		}}, {470, func(p *Painter) { // the Empire State, red and green for Christmas
+		}, nil}, {470, func(p *Painter) { // the Empire State, red and green for Christmas
 			p.R(-18, 0, 36, 64)
 			p.Win(-18, 0, 36, 64, 2, warm)
 			p.R(-13, 64, 26, 40)
@@ -844,7 +860,7 @@ func init() {
 			p.RC(rgba(0x3ac05aff), -6, 118, 12, 10)
 			p.RC(rgba(0xe03a3aff), -3, 128, 6, 8)
 			p.R(-1, 136, 2, 24)
-		}}, {720, func(p *Painter) { // the Chrysler
+		}, nil}, {720, func(p *Painter) { // the Chrysler
 			p.R(-12, 0, 24, 96)
 			p.Win(-12, 0, 24, 96, 6, warm)
 			for k := 0.0; k < 5; k++ {
@@ -852,7 +868,7 @@ func init() {
 				p.EC(p.s, 0, 96+k*6, 10-k*2.2, 7-k, true)
 			}
 			p.PC(rgba(0xd8dce8ff), -2, 124, 2, 124, 0, 148)
-		}}, {960, func(p *Painter) { // the tree at Rockefeller Center
+		}, nil}, {960, func(p *Painter) { // the tree at Rockefeller Center
 			p.R(-30, 0, 60, 16)
 			p.PC(rgba(0x1e6a3aff), -22, 16, 22, 16, 0, 80)
 			for k := 0.0; k < 18; k++ {
@@ -864,7 +880,7 @@ func init() {
 				}
 			}
 			p.CC(rgba(0xfff2a0ff), 0, 82, 3)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0c1cff), Light: warm, Mid: rgba(0x221e3aff), MidLit: rgba(0xffd08aa0),
 		Facades: []color.RGBA{rgba(0x6b3b2bff), rgba(0x8a5a3cff), rgba(0x5e4a52ff)}, Roof: Flat, RoofCol: rgba(0x3a3438ff),
 		Chimneys: true, Snow: true, Lights: true, Window: warm}
@@ -885,7 +901,7 @@ func init() {
 			p.PC(rgba(0xf5c040ff), -3, 110, -12, 116, -3, 108)
 			p.PC(rgba(0xf5c040ff), 3, 110, 12, 116, 3, 108)
 			p.CC(rgba(0xf5c040ff), 0, 115, 2)
-		}}, {720, func(p *Painter) { // the Cathedral
+		}, nil}, {720, func(p *Painter) { // the Cathedral
 			c := rgba(0x8a7a6aff)
 			p.RC(c, -60, 0, 120, 44)
 			p.Win(-60, 0, 120, 44, 3, warm)
@@ -895,7 +911,7 @@ func init() {
 				p.RC(c, dx+7, 84, 2, 6)
 			}
 			p.EC(c, 0, 44, 14, 16, true)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0e0c22ff), Light: warm, Mid: rgba(0x221c44ff), MidLit: rgba(0xffc87a90),
 		Facades: []color.RGBA{rgba(0xd05a7aff), rgba(0x2fa0a0ff), rgba(0xf0b040ff), rgba(0xe07a40ff)}, Roof: Flat, RoofCol: rgba(0x6a5a4aff),
 		Lights: true, Window: warm}
@@ -905,32 +921,77 @@ func init() {
 		Far: func(d *ebiten.Image, off float64, st *Style) { // the Marin hills
 			farHills(d, off, farColor(st), 210, 30, 56, 44, 60, 30, 20)
 		},
-		Monuments: []Monument{{300, func(p *Painter) { // the Golden Gate
-			red := rgba(0xc0362cff)
-			p.RC(red, -160, 36, 320, 4)
-			for _, dx := range []float64{-80, 72} {
-				p.RC(red, dx, 0, 3, 112)
-				p.RC(red, dx+5, 0, 3, 112)
-				for _, h := range []float64{60, 86, 108} {
-					p.RC(red, dx, h, 8, 3)
-				}
+		Monuments: []Monument{{260, func(p *Painter) { // the Golden Gate, in International Orange
+			orange := rgba(0xc0402cff)
+			deep := rgba(0x8a2a1eff)
+			const deck, top, span = 58.0, 160.0, 112.0
+			// The deck and its truss, the road's lamps along it.
+			p.RC(orange, -200, deck, 400, 5)
+			p.RC(deep, -200, deck-5, 400, 5)
+			for x := -200.0; x < 200; x += 6 {
+				p.LC(orange, x, deck-5, x+3, deck, 1)
+				p.LC(orange, x+3, deck, x+6, deck-5, 1)
 			}
-			cable := func(x0, x1, sag float64) {
-				prev := [2]float64{x0, 112}
-				for k := 1.0; k <= 16; k++ {
-					a := k / 16
+			for x := -196.0; x < 200; x += 9 {
+				p.RC(rgba(0xffc860ff), x, deck+5, 1, 1)
+			}
+			// The cables: the main span dipping to the deck's middle, the
+			// side spans down to their anchorages.
+			cable := func(x0, h0, x1, h1, sag float64) {
+				px, ph := x0, h0
+				for k := 1.0; k <= 40; k++ {
+					a := k / 40
 					x := x0 + (x1-x0)*a
-					h := 112 - sag*4*a*(1-a)
-					p.LC(red, prev[0], prev[1], x, h, 1.5)
-					if int(k)%2 == 0 {
-						p.LC(red, x, h, x, 40, 1)
-					}
-					prev = [2]float64{x, h}
+					h := h0 + (h1-h0)*a - sag*4*a*(1-a)
+					p.LC(orange, px, ph, x, h, 2)
+					px, ph = x, h
 				}
 			}
-			cable(-76, 76, 70)
-			cable(-160, -76, -40)
-			cable(76, 160, -40)
+			for x := -span + 4; x < span-3; x += 4 {
+				a := (x + span) / (2 * span)
+				h := top - 6 - (top-6-deck-4)*4*a*(1-a)
+				p.RC(rgba(0xa8402cff), x, deck+5, 1, h-deck-5)
+			}
+			for _, side := range []float64{-1, 1} {
+				for x := span + 4; x < 196; x += 4 {
+					a := (x - span) / (196 - span)
+					h := top - 6 - (top-6-deck-8)*a - 12*4*a*(1-a)
+					p.RC(rgba(0xa8402cff), side*x, deck+5, 1, h-deck-5)
+				}
+			}
+			cable(-span, top-6, span, top-6, top-6-deck-4)
+			cable(-span, top-6, -198, deck+8, 12)
+			cable(span, top-6, 198, deck+8, 12)
+			// The towers, stepping in as they rise, their portals between.
+			for _, tx := range []float64{-span, span} {
+				for _, leg := range []float64{-1, 1} {
+					steps := [][3]float64{{0, 62, 5}, {62, 104, 4}, {104, 138, 3.5}, {138, top, 3}}
+					for _, st := range steps {
+						x := tx + leg*(8-(5-st[2]))
+						if leg < 0 {
+							x -= st[2]
+						}
+						p.RC(orange, x, st[0], st[2], st[1]-st[0])
+					}
+				}
+				for _, ph := range []float64{deck + 6, 96, 124, 150} {
+					p.RC(orange, tx-6, ph, 12, 7)
+					for k := -4.0; k <= 4; k += 2 {
+						p.RC(deep, tx+k, ph+1, 1, 5)
+					}
+				}
+				p.RC(orange, tx-7, top, 14, 3)
+				p.RC(rgba(0xffe0a0ff), tx-5, top-2, 10, 1)
+				// Fog, low round its feet.
+				for k := 0.0; k < 5; k++ {
+					p.EC(rgba(0xc8d0e030), tx-24+k*12, 10+k*2, 22, 7, false)
+				}
+			}
+		}, func(p *Painter) {
+			if p.twinkle(2) {
+				p.RC(rgba(0xff3030ff), -113, 164, 2, 2)
+				p.RC(rgba(0xff3030ff), 111, 164, 2, 2)
+			}
 		}}, {720, func(p *Painter) { // the Transamerica Pyramid
 			p.PC(rgba(0xd8dce8ff), -12, 0, 12, 0, 0, 132)
 			p.PC(p.s, -8, 0, 8, 0, 0, 88)
@@ -938,11 +999,11 @@ func init() {
 			if p.twinkle(2) {
 				p.RC(rgba(0xff4040ff), -0.5, 132, 1, 2)
 			}
-		}}, {920, func(p *Painter) { // Coit Tower on Telegraph Hill
+		}, nil}, {920, func(p *Painter) { // Coit Tower on Telegraph Hill
 			p.EC(p.s, 0, 0, 60, 34, true)
 			p.RC(rgba(0xe8e4dcff), -5, 30, 10, 40)
 			p.RC(warm, -5, 66, 10, 3)
-		}}},
+		}, nil}},
 		Sil: rgba(0x0c0e20ff), Light: warm, Mid: rgba(0x1e2442ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xe8b4c8ff), rgba(0x8ac0d8ff), rgba(0xf0e0a0ff), rgba(0xa0d0a0ff)}, Roof: Gable, RoofCol: rgba(0x5a4a5aff),
 		Chimneys: true, Lights: true, Window: warm}
@@ -958,12 +1019,13 @@ func init() {
 			p.CC(rgba(0xfff2c0ff), 0, 58, 3)
 			p.PC(rgba(0x6a8a6aff), -9, 66, 9, 66, 0, 80)
 			p.R(-0.5, 80, 1, 6)
-		}}, {660, func(p *Painter) { // palms on the beach
+		}, nil}, {660, func(p *Painter) { // palms on the beach
 			for _, dx := range []float64{-40, 0, 30, 70} {
 				drawPalm(p.dst, p.x+dx, p.base-10, uint32(dx))
 			}
-		}}},
+		}, nil}},
 		Sil: rgba(0x0a1028ff), Light: warm, Mid: rgba(0x162a50ff), MidLit: rgba(0xffd08a90),
 		Facades: []color.RGBA{rgba(0xf0d8b8ff), rgba(0xa8d8c8ff), rgba(0xf0b8a8ff)}, Roof: Hip, RoofCol: rgba(0x6a5a50ff),
 		Palms: true, Lights: true, Window: warm}
+	setupBuildings()
 }

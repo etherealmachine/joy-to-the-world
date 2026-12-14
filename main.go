@@ -43,17 +43,19 @@ type Game struct {
 }
 
 var (
-	flagShot   = flag.String("shot", "", "save a screenshot to this PNG and quit")
-	flagFrame  = flag.Int("frame", 30, "the frame -shot is taken at")
-	flagScene  = flag.String("scene", "title", "start at: title, map, city, results, end")
-	flagCity   = flag.String("city", "London", "the city -scene city flies")
-	flagSeed   = flag.Uint64("seed", 0, "the run's seed (0: from the clock)")
-	flagHour   = flag.Float64("hour", 0, "the hour of the night -scene map starts at")
-	flagAuto   = flag.Bool("auto", false, "let a bot play")
-	flagSkill  = flag.Float64("skill", 0.8, "how well -auto plays, 0 to 1")
-	flagMute   = flag.Bool("mute", false, "no sound")
-	flagWindow = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
-	flagSim    = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
+	flagShot     = flag.String("shot", "", "save a screenshot to this PNG and quit")
+	flagFrame    = flag.Int("frame", 30, "the frame -shot is taken at")
+	flagScene    = flag.String("scene", "title", "start at: title, map, city, results, end")
+	flagCity     = flag.String("city", "London", "the city -scene city flies")
+	flagSeed     = flag.Uint64("seed", 0, "the run's seed (0: from the clock)")
+	flagHour     = flag.Float64("hour", 0, "the hour of the night -scene map starts at")
+	flagAuto     = flag.Bool("auto", false, "let a bot play")
+	flagSkill    = flag.Float64("skill", 0.8, "how well -auto plays, 0 to 1")
+	flagMute     = flag.Bool("mute", false, "no sound")
+	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
+	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
+	flagKids     = flag.Bool("kids", false, "every house a child awake")
+	flagShowcase = flag.Bool("showcase", false, "every other house one of the city's own buildings, in turn")
 )
 
 func main() {
