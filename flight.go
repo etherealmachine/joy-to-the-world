@@ -121,6 +121,7 @@ type Flight struct {
 	flash    float64
 	hoCool   float64
 	peekCool float64 // till a child at the window may say so again
+	lock     *House  // the column the sleigh's held over, its present to go
 	done     float64 // seconds since the last house went by
 
 	houses  []House
@@ -320,8 +321,29 @@ func (f *Flight) Update(in *Input) bool {
 		f.sx += (110 - f.sx) * 0.06
 	} else {
 		x, y := in.Stick()
-		f.sx = clamp(f.sx+x*sleighSpeed*dt, sleighMinX, sleighMaxX)
 		f.sy = clamp(f.sy+y*sleighSpeed*dt, sleighMinY, sleighMaxY)
+		// Over a column with its window open, the sleigh holds to it,
+		// up and down still the player's, till its present's gone one
+		// way or another.
+		if f.lock != nil && f.lock.Done != 0 {
+			f.lock = nil
+		}
+		if f.lock == nil {
+			for i := range f.houses {
+				h := &f.houses[i]
+				if h.Target == Nice && h.Done == 0 && f.songT >= h.Beat-dropWindow &&
+					math.Abs(h.TX-(f.cam+f.sx-6)) <= h.halfWidth(f.songT) {
+					f.lock = h
+					break
+				}
+			}
+		}
+		if f.lock != nil {
+			want := f.lock.TX - f.cam + 6
+			f.sx = clamp(f.sx+(want-f.sx)*0.25, sleighMinX, sleighMaxX)
+		} else {
+			f.sx = clamp(f.sx+x*sleighSpeed*dt, sleighMinX, sleighMaxX)
+		}
 	}
 	f.invuln = math.Max(0, f.invuln-dt)
 	f.flash = math.Max(0, f.flash-dt)
