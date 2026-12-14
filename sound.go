@@ -334,7 +334,7 @@ func ensureTune(id string) {
 	}
 	tunesMu.Lock()
 	defer tunesMu.Unlock()
-	if _, ok := tunes[id]; ok || rendering[id] {
+	if _, ok := tunes[id]; ok || rendering[id] || id == "" {
 		return
 	}
 	rendering[id] = true
@@ -691,13 +691,18 @@ func playMusic(name string) {
 }
 
 func startMusic() {
+	if musicID == "" { // quiet
+		return
+	}
 	tunesMu.Lock()
 	b, ok := tunes[musicID]
 	tunesMu.Unlock()
 	if !ok {
 		ensureTune(musicID)
+		return
 	}
-	if !ok {
+	if len(b) < 4 {
+		log.Printf("tune %q is empty", musicID)
 		return
 	}
 	loop := audio.NewInfiniteLoop(bytes.NewReader(b), int64(len(b)))
