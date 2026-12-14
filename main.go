@@ -1,4 +1,4 @@
-// Beat the Dawn: Santa's Christmas Eve, a city at a time, ahead of the
+// Joy to the World: Santa's Christmas Eve, a city at a time, ahead of the
 // sunrise sweeping west round the world.
 package main
 
@@ -99,7 +99,7 @@ func main() {
 		g.toTitle()
 	}
 	ebiten.SetWindowSize(ScreenW**flagWindow, ScreenH**flagWindow)
-	ebiten.SetWindowTitle("Beat the Dawn")
+	ebiten.SetWindowTitle("Joy to the World")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	if err := ebiten.RunGame(g); err != nil && err != errQuit {
 		log.Fatal(err)

@@ -261,7 +261,7 @@ func (m *MapScreen) drawCities(dst *ebiten.Image) {
 func (m *MapScreen) drawHUD(dst *ebiten.Image) {
 	r := m.run
 	rect(dst, 0, 0, ScreenW, mapTop-2, rgba(0x070b1cff))
-	drawText(dst, "BEAT THE DAWN", 6, 8, 8, rgba(0xe5484dff), AlignLeft)
+	drawText(dst, "JOY TO THE WORLD", 6, 8, 8, rgba(0xe5484dff), AlignLeft)
 	h, mm := hm(m.shownT)
 	drawText(dst, fmt.Sprintf("NIGHT %d:%02d", h, mm), ScreenW/2, 8, 8, rgba(0xbcd3ffff), AlignCenter)
 	drawText(dst, fmt.Sprintf("%d", r.Score), ScreenW-6, 8, 8, rgba(0xffd34dff), AlignRight)

@@ -42,7 +42,7 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 			rect(dst, i*w+14, ScreenH-h+10, 5, 6, rgba(0xffd98aff))
 		}
 	}
-	drawTextShadow(dst, "BEAT THE DAWN", ScreenW/2, 34, 16, rgba(0xe5484dff), AlignCenter)
+	drawTextShadow(dst, "JOY TO THE WORLD", ScreenW/2, 34, 16, rgba(0xe5484dff), AlignCenter)
 	drawTextShadow(dst, "Christmas Eve, around the world", ScreenW/2, 58, 8, rgba(0xbcd3ffff), AlignCenter)
 	if int(s.t*2)%2 == 0 {
 		drawTextShadow(dst, "Press A or Space", ScreenW/2, 190, 8, rgba(0xffffffff), AlignCenter)

@@ -108,7 +108,11 @@ func farHills(dst *ebiten.Image, off float64, c color.RGBA, base float64, hs ...
 	poly(dst, c, pts...)
 }
 
-func farColor(st *Style) color.RGBA { return mix(st.SkyBot, st.Sil, 0.45) }
+// farColor is far hills at night: darker than the sky behind their tops,
+// a little of the sky's colour in them.
+func farColor(st *Style) color.RGBA {
+	return mix(mix(st.SkyTop, st.SkyBot, 0.45), rgba(0x000000ff), 0.3)
+}
 
 // snowCap whitens a peak's top.
 func snowCap(dst *ebiten.Image, x, top, w, h float64) {
@@ -370,11 +374,15 @@ func init() {
 			farHills(d, off, farColor(st), 206, 40, 80, 60, 96, 70, 50, 84, 40)
 		},
 		Monuments: []Monument{{320, func(p *Painter) { // N Seoul Tower on Namsan
-			p.EC(p.s, 0, 0, 80, 46, true)
-			p.R(-3, 40, 6, 52)
-			p.R(-8, 88, 16, 9)
-			p.RC(rgba(0x7ad0ffff), -7, 91, 14, 2)
-			p.R(-1, 97, 2, 30)
+			p.EC(farColor(styles["Seoul"]), 0, 0, 80, 46, true)
+			tw := rgba(0xd8dce8ff)
+			p.RC(tw, -3, 40, 6, 52)
+			p.RC(tw, -9, 88, 18, 9)
+			p.RC(rgba(0x7ad0ffff), -8, 91, 16, 2)
+			p.RC(tw, -1, 97, 2, 30)
+			if p.twinkle(4) {
+				p.RC(rgba(0xff4040ff), -1, 127, 2, 2)
+			}
 		}}, {720, func(p *Painter) { // Lotte World Tower
 			p.P(-12, 0, 12, 0, 2, 150, -2, 150)
 			p.RC(p.l, -1, 10, 2, 136)
@@ -527,13 +535,15 @@ func init() {
 	t, b = night(0x0a1028ff, 0x34405cff)
 	styles["Moscow"] = &Style{SkyTop: t, SkyBot: b, StarLine: 100,
 		Monuments: []Monument{{330, func(p *Painter) { // St Basil's
-			p.RC(rgba(0xa8402aff), -46, 0, 92, 30)
-			onion(p, 0, 50, 10, rgba(0xf5c040ff))
-			onion(p, -26, 34, 8, rgba(0x2e8a5aff))
-			onion(p, 26, 34, 8, rgba(0x3a6ad0ff))
-			onion(p, -40, 26, 6, rgba(0xe04a3aff))
-			onion(p, 40, 26, 6, rgba(0x40b0a0ff))
-			p.RC(rgba(0xffe0a0ff), -2, 20, 4, 4)
+			brick := rgba(0xa8402aff)
+			p.RC(brick, -50, 0, 100, 48)
+			p.Win(-50, 4, 100, 40, 12, rgba(0xffe0a0ff))
+			p.s = brick
+			onion(p, 0, 84, 12, rgba(0xf5c040ff))
+			onion(p, -28, 64, 10, rgba(0x2e8a5aff))
+			onion(p, 28, 64, 10, rgba(0x3a6ad0ff))
+			onion(p, -44, 54, 8, rgba(0xe04a3aff))
+			onion(p, 44, 54, 8, rgba(0x40b0a0ff))
 		}}, {660, func(p *Painter) { // the Spasskaya Tower
 			brick := rgba(0x8a2e24ff)
 			p.RC(brick, -80, 0, 160, 22)
@@ -736,7 +746,13 @@ func init() {
 			c := farColor(st)
 			poly(d, c, 20-off, 206, 70-off, 120, 290-off, 116, 340-off, 160, 380-off, 206)
 			poly(d, c, 380-off, 206, 430-off, 130, 450-off, 126, 500-off, 206)
-			rect(d, 70-off, 114, 220, 6, rgba(0xc8d4e8a0)) // the tablecloth
+			// The tablecloth, cloud spilling over the top.
+			for x := 76.0; x < 290; x += 12 {
+				ellipse(d, x-off, 117, 9, 4, rgba(0xc8d4e8b0), false)
+			}
+			for _, x := range []float64{90, 150, 210, 260} {
+				poly(d, rgba(0xc8d4e870), x-8-off, 118, x+8-off, 118, x+4-off, 140, x-4-off, 140)
+			}
 		},
 		Monuments: []Monument{{520, func(p *Painter) { // the stadium
 			p.EC(rgba(0xe8eef8ff), 0, 14, 70, 16, false)
@@ -770,7 +786,7 @@ func init() {
 	t, b = night(0x0a0c30ff, 0x403070ff)
 	styles["Rio de Janeiro"] = &Style{SkyTop: t, SkyBot: b, StarLine: 160, Moon: true,
 		Monuments: []Monument{{300, func(p *Painter) { // Corcovado and Christ the Redeemer
-			p.PC(p.s, -110, 0, -30, 110, -10, 134, 6, 130, 30, 90, 110, 0)
+			p.PC(farColor(styles["Rio de Janeiro"]), -110, 0, -30, 110, -10, 134, 6, 130, 30, 90, 110, 0)
 			w := rgba(0xf4f0e8ff)
 			p.RC(w, -3, 132, 6, 22)
 			p.RC(w, -14, 148, 28, 3)

@@ -1,4 +1,4 @@
-# Beat the Dawn
+# Joy to the World
 
 Santa's Christmas Eve: a world map with the real dawn sweeping west (the December sun, so the far north keeps its night longest), a city chosen at a time, and each city a side-scrolling flight over its rooftops, its skyline and monuments behind. Go + Ebitengine, 480x270, desktop and browser (WASM), controller first. Must ship before Christmas 2026.
 
