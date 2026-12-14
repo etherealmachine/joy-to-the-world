@@ -56,6 +56,7 @@ var (
 	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
 	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
 	flagWavs     = flag.String("wavs", "", "write every tune and sound to this folder as WAVs and quit")
+	flagTutStep  = flag.Int("tutstep", 0, "with -scene tutorial: start at step 3, the treats, for shots")
 	flagEasy     = flag.Bool("easy", false, "easy mode: no torches, any button drops")
 	flagMenu     = flag.Bool("menu", false, "open the pause menu at the start, for shots")
 	flagPads     = flag.Int("pads", 0, "pretend this many controllers are connected, for shots")
@@ -106,6 +107,13 @@ func main() {
 		g.flight.fakeResult()
 		g.run.Finish(g.flight)
 		g.toResults()
+	case "tutorial":
+		g.toTutorial()
+		if *flagTutStep == 3 {
+			g.flight.tut.house.Done = 1
+			g.flight.startTreats()
+			g.flight.tut.stage = tutTreats
+		}
 	case "end":
 		g.run.fakeEnd()
 		g.toEnd()
@@ -143,6 +151,13 @@ func (g *Game) toMap() {
 func (g *Game) toFlight(i int) {
 	g.state = StateFlight
 	g.flight = NewFlight(g.run, i)
+	playMusic(g.flight.tune)
+}
+
+// toTutorial flies the tutorial, then on to the map.
+func (g *Game) toTutorial() {
+	g.state = StateFlight
+	g.flight = NewTutorial(g.run)
 	playMusic(g.flight.tune)
 }
 
@@ -188,7 +203,11 @@ func (g *Game) Update() error {
 	case StateTitle:
 		if g.title.Update(&g.in) {
 			g.run.Easy = g.title.easy
-			g.toMap()
+			if g.title.tutorial {
+				g.toTutorial()
+			} else {
+				g.toMap()
+			}
 		}
 	case StateMap:
 		if i, ok := g.world.Update(&g.in); ok {
@@ -200,8 +219,12 @@ func (g *Game) Update() error {
 		}
 	case StateFlight:
 		if g.flight.Update(&g.in) {
-			g.run.Finish(g.flight)
-			g.toResults()
+			if g.flight.tut != nil {
+				g.toMap()
+			} else {
+				g.run.Finish(g.flight)
+				g.toResults()
+			}
 		}
 	case StateResults:
 		if g.results.Update(&g.in) {

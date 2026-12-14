@@ -118,9 +118,10 @@ type Flight struct {
 	invuln   float64
 	flash    float64
 	hoCool   float64
-	peekCool float64 // till a child at the window may say so again
-	lock     *House  // the column the sleigh's held over, its present to go
-	done     float64 // seconds since the last house went by
+	peekCool float64   // till a child at the window may say so again
+	lock     *House    // the column the sleigh's held over, its present to go
+	tut      *Tutorial // the tutorial, when this flight is it
+	done     float64   // seconds since the last house went by
 
 	houses  []House
 	mid     []House // the skyline behind, at half speed
@@ -330,9 +331,14 @@ func (f *Flight) Update(in *Input) bool {
 		}
 	}
 	f.cam = math.Max(0, (f.t-0.6)*scrollSpeed)
+	if f.tut != nil {
+		f.cam = 0
+	}
 	// The sleigh flies in, then is the player's.
 	if f.t < 1.6 {
 		f.sx += (110 - f.sx) * 0.06
+	} else if f.tut != nil && f.tut.stage == tutAway {
+		// Flying off on its own: tutUpdate has it.
 	} else {
 		x, y := in.Stick()
 		f.sy = clamp(f.sy+y*sleighSpeed*dt, sleighMinY, sleighMaxY)
@@ -347,7 +353,7 @@ func (f *Flight) Update(in *Input) bool {
 				h := &f.houses[i]
 				// The column as wide as it's drawn: its window's, or the
 				// thin beam's before it opens.
-				reach := 10.0
+				reach := f.lockReach()
 				if f.songT >= h.Beat-dropWindow {
 					reach = h.halfWidth(f.songT)
 				}
@@ -356,6 +362,9 @@ func (f *Flight) Update(in *Input) bool {
 					if h.Opened == 0 {
 						h.Opened = f.songT
 						h.Shut = math.Max(h.Beat+dropLate, f.songT+lockHold)
+						if f.tut != nil {
+							h.Shut = math.Inf(1) // no hurry
+						}
 					}
 					break
 				}
@@ -407,6 +416,12 @@ func (f *Flight) Update(in *Input) bool {
 			continue
 		}
 		h := hit
+		if b != h.Button && !f.run.Easy && f.tut != nil {
+			// The tutorial: no harm done; which button it is, again.
+			f.popup(h.TX, f.sy-30, "THE OTHER ONE!", rgba(0x9aa3b8ff))
+			playSound("miss")
+			break
+		}
 		if b != h.Button && !f.run.Easy {
 			h.Done = -2
 			f.popup(h.TX, f.sy-30, "OOPS", rgba(0x9aa3b8ff))
@@ -414,6 +429,9 @@ func (f *Flight) Update(in *Input) bool {
 			break
 		}
 		word, col, pts, snd := grade(f.songT - h.Beat)
+		if f.tut != nil {
+			word, col, pts, snd = "GREAT JOB!", 0xffd34dff, 150, "perfect"
+		}
 		h.Done = 1
 		if pts == 150 {
 			h.Done = 2
@@ -506,6 +524,9 @@ func (f *Flight) Update(in *Input) bool {
 		if fl.X < 0 {
 			fl.X += ScreenW
 		}
+	}
+	if f.tut != nil {
+		return f.tutUpdate()
 	}
 	if f.cam > levelLen-ScreenW+140 && len(f.falling) == 0 {
 		f.done += dt
@@ -621,7 +642,7 @@ func (f *Flight) Draw(dst *ebiten.Image, keyboard bool) {
 		a := clamp(1.6-p.T*1.4, 0, 1)
 		drawTextShadow(dst, p.Text, p.X-f.cam, p.Y-p.T*14, 8, alpha(p.Col, a), AlignCenter)
 	}
-	f.drawHUD(dst)
+	f.drawHUD(dst, keyboard)
 }
 
 func (f *Flight) drawMid(dst *ebiten.Image) {
@@ -716,6 +737,9 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 	_, c := glyph(h.Button, keyboard)
 	col := rgba(c)
 	y := columnTop + 14 + math.Sin(f.t*3+h.TX)*2
+	if f.tut != nil {
+		y += 66 // below the tutorial's words, at Santa's height
+	}
 	p := (h.Beat - f.songT) / dropWindow // 1 as it opens, 0 on the beat
 	open := h.Done == 0 && h.windowOpen(f.songT)
 	if h.Opened > 0 {
@@ -862,8 +886,12 @@ func drawReindeer(dst *ebiten.Image, x, y, leg float64, rudolph bool) {
 	}
 }
 
-func (f *Flight) drawHUD(dst *ebiten.Image) {
+func (f *Flight) drawHUD(dst *ebiten.Image, keyboard bool) {
 	c := cities[f.city]
+	if f.tut != nil {
+		f.drawTutorial(dst, keyboard)
+		return
+	}
 	rect(dst, 0, 0, ScreenW, 12, rgba(0x070b1ca0))
 	drawText(dst, c.Name, 4, 2, 8, rgba(0xffffffff), AlignLeft)
 	if f.run.Easy {

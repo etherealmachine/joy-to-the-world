@@ -8,22 +8,23 @@ import (
 )
 
 type TitleScreen struct {
-	t      float64
-	flakes []Flake
-	pads   int  // controllers connected, as last seen
-	two    bool // 2 players picked
-	easy   bool // easy mode picked: no torches, any button drops
-	row    int  // the menu row the cursor's on
-	stage  int  // 2 players: 0 choosing, 1 waiting on Santa's A, 2 the elf's
-	santa  ebiten.GamepadID
+	t        float64
+	flakes   []Flake
+	pads     int  // controllers connected, as last seen
+	two      bool // 2 players picked
+	easy     bool // easy mode picked: no torches, any button drops
+	row      int  // the menu row the cursor's on
+	tutorial bool // HOW TO PLAY picked: the tutorial before the night
+	stage    int  // 2 players: 0 choosing, 1 waiting on Santa's A, 2 the elf's
+	santa    ebiten.GamepadID
 }
 
 // rows are the title menu's: players only with two controllers.
 func (s *TitleScreen) rows() []string {
 	if s.pads >= 2 {
-		return []string{"start", "players", "mode"}
+		return []string{"start", "tutorial", "players", "mode"}
 	}
-	return []string{"start", "mode"}
+	return []string{"start", "tutorial", "mode"}
 }
 
 // Update runs the title: with two controllers, a choice of one player or
@@ -65,7 +66,7 @@ func (s *TitleScreen) Update(in *Input) bool {
 	case in.Pressed(Down):
 		s.row = (s.row + 1) % len(rows)
 		playSound("tick")
-	case rows[s.row] != "start" && (in.Pressed(Left) || in.Pressed(Right) || in.Pressed(BtnA)):
+	case rows[s.row] != "start" && rows[s.row] != "tutorial" && (in.Pressed(Left) || in.Pressed(Right) || in.Pressed(BtnA)):
 		if rows[s.row] == "players" {
 			s.two = !s.two
 		} else {
@@ -73,6 +74,7 @@ func (s *TitleScreen) Update(in *Input) bool {
 		}
 		playSound("tick")
 	case in.Pressed(BtnA):
+		s.tutorial = rows[s.row] == "tutorial"
 		if s.two && s.pads >= 2 {
 			s.stage = 1
 			playSound("tick")
@@ -129,6 +131,8 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 		for i, r := range s.rows() {
 			label := "START"
 			switch r {
+			case "tutorial":
+				label = "HOW TO PLAY"
 			case "players":
 				label = "< 1 PLAYER >"
 				if s.two {
@@ -144,7 +148,7 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 			c := rgba(0x9aa3b8ff)
 			if i == s.row {
 				c = rgba(0xffffffff)
-				if r == "start" && !blink {
+				if (r == "start" || r == "tutorial") && !blink {
 					c = rgba(0xffd34dff)
 				}
 				drawTextShadow(dst, ">", ScreenW/2-96, y, 8, rgba(0xffd34dff), AlignCenter)
