@@ -138,17 +138,19 @@ func (f *Flight) drawTutorial(dst *ebiten.Image, keyboard bool) {
 	switch t.stage {
 	case tutFly:
 		if f.t > 1.2 {
-			say("Fly Santa", 30, 0xffffffff)
-			say("into the light!", 50, 0xffffffff)
+			say("Fly to the house", 40, 0xffffffff)
 			arrow(h.TX-f.cam, 140)
 		}
 	case tutPress:
-		if f.run.Easy {
-			say("Press a button!", 30, 0xffffffff)
-			return
+		// "Press" and the button, strobing.
+		drawTextShadow(dst, "Press", ScreenW/2-16, 40, 16, rgba(0xffffffff), AlignCenter)
+		_, c := glyph(h.Button, keyboard)
+		gx, gy := ScreenW/2+50.0, 47.0
+		if int(f.t*8)%2 == 0 {
+			circle(dst, gx, gy, 17, alpha(rgba(c), 0.45))
+			circle(dst, gx, gy, 14, alpha(rgba(0xffffffff), 0.5))
 		}
-		say("Now press", 30, 0xffffffff)
-		drawGlyph(dst, h.Button, keyboard, ScreenW/2+82, 38, 11, 1)
+		drawGlyph(dst, h.Button, keyboard, gx, gy, 11+2*math.Abs(math.Sin(f.t*8)), 1)
 	case tutTreats:
 		say("Grab all the treats!", 30, 0xffffffff)
 		if !h.NoTorch {

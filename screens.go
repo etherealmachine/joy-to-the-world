@@ -14,7 +14,7 @@ type TitleScreen struct {
 	two      bool // 2 players picked
 	easy     bool // easy mode picked: no torches, any button drops
 	row      int  // the menu row the cursor's on
-	tutorial bool // HOW TO PLAY picked: the tutorial before the night
+	tutorial bool // TUTORIAL picked: the tutorial before the night
 	stage    int  // 2 players: 0 choosing, 1 waiting on Santa's A, 2 the elf's
 	santa    ebiten.GamepadID
 }
@@ -132,7 +132,7 @@ func (s *TitleScreen) Draw(dst *ebiten.Image) {
 			label := "START"
 			switch r {
 			case "tutorial":
-				label = "HOW TO PLAY"
+				label = "TUTORIAL"
 			case "players":
 				label = "< 1 PLAYER >"
 				if s.two {

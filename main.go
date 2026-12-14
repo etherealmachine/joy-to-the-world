@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/png"
 	"log"
+	"math"
 	"math/rand/v2"
 	"os"
 	"time"
@@ -56,7 +57,7 @@ var (
 	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
 	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
 	flagWavs     = flag.String("wavs", "", "write every tune and sound to this folder as WAVs and quit")
-	flagTutStep  = flag.Int("tutstep", 0, "with -scene tutorial: start at step 3, the treats, for shots")
+	flagTutStep  = flag.Int("tutstep", 0, "with -scene tutorial: start at step 2 (press) or 3 (treats), for shots")
 	flagEasy     = flag.Bool("easy", false, "easy mode: no torches, any button drops")
 	flagMenu     = flag.Bool("menu", false, "open the pause menu at the start, for shots")
 	flagPads     = flag.Int("pads", 0, "pretend this many controllers are connected, for shots")
@@ -109,6 +110,11 @@ func main() {
 		g.toResults()
 	case "tutorial":
 		g.toTutorial()
+		if *flagTutStep == 2 {
+			f := g.flight
+			f.tut.stage, f.lock = tutPress, f.tut.house
+			f.tut.house.Opened, f.tut.house.Shut = 0.01, math.Inf(1)
+		}
 		if *flagTutStep == 3 {
 			g.flight.tut.house.Done = 1
 			g.flight.startTreats()
