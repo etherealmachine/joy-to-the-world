@@ -113,14 +113,15 @@ type Flight struct {
 	style *Style
 	rng   *rand.Rand
 
-	t, cam float64 // seconds flown; the rooftops' scroll
-	tune   string  // the carol playing, and its clock: the music's own when
-	songT  float64 // it's playing, kept in step
-	sx, sy float64 // the sleigh on the screen
-	invuln float64
-	flash  float64
-	hoCool float64
-	done   float64 // seconds since the last house went by
+	t, cam   float64 // seconds flown; the rooftops' scroll
+	tune     string  // the carol playing, and its clock: the music's own when
+	songT    float64 // it's playing, kept in step
+	sx, sy   float64 // the sleigh on the screen
+	invuln   float64
+	flash    float64
+	hoCool   float64
+	peekCool float64 // till a child at the window may say so again
+	done     float64 // seconds since the last house went by
 
 	houses  []House
 	mid     []House // the skyline behind, at half speed
@@ -319,6 +320,18 @@ func (f *Flight) Update(in *Input) bool {
 	f.invuln = math.Max(0, f.invuln-dt)
 	f.flash = math.Max(0, f.flash-dt)
 	f.hoCool = math.Max(0, f.hoCool-dt)
+	f.peekCool = math.Max(0, f.peekCool-dt)
+	// A child coming up to the window, on the screen: Santa says so.
+	for i := range f.houses {
+		h := &f.houses[i]
+		if x := h.TX - f.cam; h.Target != Naughty || x < 40 || x > ScreenW-20 || f.peekCool > 0 {
+			continue
+		}
+		if l, in := h.lampAt(f.t); l == 1 && in < dt && f.rng.Float64() < 0.6 {
+			playVoice("peek")
+			f.peekCool = 5
+		}
+	}
 
 	wx := f.cam + f.sx // the sleigh in the world
 	dropX := wx - 6    // the sack
@@ -384,7 +397,7 @@ func (f *Flight) Update(in *Input) bool {
 				f.invuln = 1.2
 				f.flash = 0.5
 				f.popup(wx, f.sy-22, "NAUGHTY LIST!", rgba(0xff5a5aff))
-				playSound("naughty")
+				playVoice("naughty", "coal")
 				playSound("alarm")
 			}
 		}

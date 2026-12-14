@@ -1,0 +1,14 @@
+# One name per clip in the recording, in the order spoken (make samples).
+# A name again is another take; "skip" drops a clip.
+hohoho     # Ho! Ho! Ho!            a goodie
+hohoho
+naughty    # Naughty list!          caught in a torch
+naughty
+peek       # No peeking!            a child comes to the window
+peek
+peek
+coal       # Coal for you!          caught in a torch
+coal
+merry      # Merry Christmas!       a city done
+merry
+goodnight  # Merry Christmas to all, and to all a good night!   the night's end

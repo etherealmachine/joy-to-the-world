@@ -544,6 +544,23 @@ func renderTune(s Song) []byte {
 	return b
 }
 
+// playVoice says one of the takes of any of names, at random.
+func playVoice(names ...string) {
+	var takes [][]byte
+	for _, n := range names {
+		takes = append(takes, voices[n]...)
+	}
+	if actx == nil || len(takes) == 0 {
+		if len(names) > 0 {
+			playSound(names[0])
+		}
+		return
+	}
+	p := actx.NewPlayerFromBytes(takes[rand.IntN(len(takes))])
+	p.SetVolume(1)
+	p.Play()
+}
+
 func playSound(name string) {
 	if actx == nil {
 		return
@@ -556,7 +573,7 @@ func playSound(name string) {
 		return
 	}
 	p := actx.NewPlayerFromBytes(b)
-	if name == "hohoho" || name == "naughty" || name == "merry" {
+	if len(voices[name]) > 0 {
 		p.SetVolume(1)
 	} else {
 		p.SetVolume(0.7)

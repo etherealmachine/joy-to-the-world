@@ -139,6 +139,7 @@ func (g *Game) toFlight(i int) {
 }
 
 func (g *Game) toResults() {
+	playVoice("merry")
 	g.state = StateResults
 	g.results = NewResults(g.run, g.flight)
 	playMusic("")
@@ -148,7 +149,7 @@ func (g *Game) toEnd() {
 	g.state = StateEnd
 	g.end = NewEndScreen(g.run)
 	playMusic("end")
-	playSound("merry")
+	playVoice("goodnight", "merry")
 }
 
 func (g *Game) newRun() {

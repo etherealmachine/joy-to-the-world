@@ -1,4 +1,4 @@
-.PHONY: run build test shots wasm serve sim voices
+.PHONY: run build test shots wasm serve sim voices samples
 
 build:
 	go build -o bin/santa .
@@ -46,3 +46,10 @@ voices:
 		if [ $$found = 0 ]; then say -v "$$v" -r 150 -o /tmp/santa-$$f.aiff "$$t" && \
 			afconvert -f WAVE -d LEI16@44100 -c 1 /tmp/santa-$$f.aiff assets/voice/$$f.wav && echo "$$f: say"; fi; \
 	done
+
+# Every voice from one recording, a pause between lines, named in order by
+# recordings/takes.txt.
+SAMPLES ?= $(HOME)/Documents/samples.m4a
+samples:
+	afconvert -f WAVE -d LEI16@44100 -c 1 "$(SAMPLES)" /tmp/santa-samples.wav
+	go run ./tools/split -in /tmp/santa-samples.wav -names recordings/takes.txt -out assets/voice
