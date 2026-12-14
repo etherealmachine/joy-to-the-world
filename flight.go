@@ -171,7 +171,9 @@ func (f *Flight) generate(diff float64) {
 			h.Lights = false
 		}
 		mid := x + w/2
-		if mid > firstTarget && mid < levelLen && mid-last > 96 && !(h.Special > 0 && st.Specials[h.Special-1].NoTarget) {
+		// Targets stop short of the end, so each one's window has closed
+		// before the city's over.
+		if mid > firstTarget && mid < levelLen-280 && mid-last > 96 && !(h.Special > 0 && st.Specials[h.Special-1].NoTarget) {
 			roll := rng.Float64()
 			naughty := 0.2 + 0.15*diff
 			if *flagKids {
@@ -528,7 +530,7 @@ func (f *Flight) Update(in *Input) bool {
 	if f.tut != nil {
 		return f.tutUpdate()
 	}
-	if f.cam > levelLen-ScreenW+140 && len(f.falling) == 0 {
+	if f.cam > levelLen-ScreenW+140 && len(f.falling) == 0 && f.lock == nil && f.allDropped() {
 		f.done += dt
 		if f.done == dt {
 			f.res.Houses = f.countHouses()
@@ -537,6 +539,16 @@ func (f *Flight) Update(in *Input) bool {
 		return f.done > 1.8
 	}
 	return false
+}
+
+// allDropped is whether every house's present has gone, one way or another.
+func (f *Flight) allDropped() bool {
+	for _, h := range f.houses {
+		if h.Target == Nice && h.Done == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *Flight) countHouses() int {
