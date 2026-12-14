@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // A city is flown left to right over its rooftops, the skyline and its
@@ -25,7 +24,8 @@ const (
 	sleighMaxY  = 168.0
 	columnTop   = 16.0
 	dropReach   = 11.0  // the bot's old aim: how far off a column it might be
-	throwReach  = 46.0  // how far off a column the sleigh can still throw a present down it
+	columnMax   = 38.0  // a column's half width as its window opens
+	columnMin   = 7.0   // and on its beat
 	passX       = 150.0 // a column's beat is about when it passes here on the screen
 	dropWindow  = 1.0   // seconds a column's ring closes before its beat
 	dropLate    = 0.18  // and how late after it a press still counts
@@ -274,6 +274,13 @@ func (f *Flight) setBeats() {
 	}
 }
 
+// halfWidth is how wide a nice house's column is at song time t: wide as
+// it opens, narrowing to the beat, the sleigh's to be in it to throw.
+func (h *House) halfWidth(t float64) float64 {
+	p := clamp((h.Beat-t)/dropWindow, 0, 1)
+	return columnMin + (columnMax-columnMin)*p
+}
+
 // grade is how a press so far off a beat went: its words, colour, points,
 // and its sound.
 func grade(off float64) (string, uint32, int, string) {
@@ -324,7 +331,7 @@ func (f *Flight) Update(in *Input) bool {
 		var hit *House
 		for i := range f.houses {
 			h := &f.houses[i]
-			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > throwReach ||
+			if h.Target != Nice || h.Done != 0 || math.Abs(h.TX-dropX) > h.halfWidth(f.songT)+2 ||
 				f.songT < h.Beat-dropWindow || f.songT > h.Beat+dropLate {
 				continue
 			}
@@ -338,7 +345,7 @@ func (f *Flight) Update(in *Input) bool {
 		h := hit
 		if b != h.Button {
 			h.Done = -2
-			f.popup(h.TX, f.sy-42, "OOPS", rgba(0x9aa3b8ff))
+			f.popup(h.TX, f.sy-30, "OOPS", rgba(0x9aa3b8ff))
 			playSound("miss")
 			break
 		}
@@ -348,7 +355,7 @@ func (f *Flight) Update(in *Input) bool {
 			h.Done = 2
 			f.res.Perfect++
 		}
-		f.popup(h.TX, f.sy-42, word, rgba(col))
+		f.popup(h.TX, f.sy-30, word, rgba(col))
 		f.res.Presents++
 		f.res.Score += pts
 		f.falling = append(f.falling, Falling{X0: dropX, Y0: f.sy + 2, X1: h.TX, Y1: h.TY, House: h})
@@ -641,40 +648,43 @@ func (f *Flight) drawColumn(dst *ebiten.Image, h *House, keyboard bool) {
 	pulse := 0.8 + 0.2*math.Sin(f.t*6)
 	_, c := glyph(h.Button, keyboard)
 	col := rgba(c)
-	for k, w := range []float64{7, 4, 1.5} {
-		a := []float64{0.10, 0.16, 0.35}[k] * fade * pulse
-		glowRect(dst, x-w, columnTop, 2*w, h.TY-columnTop, alpha(col, a))
-	}
-	if h.Done == 0 {
-		// The button rides the column down to the sleigh's height as its
-		// ring opens, the ring closing on it to the beat.
-		y := columnTop + 14 + math.Sin(f.t*3+h.TX)*2
-		p := (h.Beat - f.songT) / dropWindow // 1 as it opens, 0 on the beat
-		near := math.Abs(h.TX-(f.cam+f.sx-6)) <= throwReach
-		if p <= 1 {
-			k := clamp((1-p)/0.3, 0, 1)
-			k = k * k * (3 - 2*k)
-			y += (f.sy - 22 - y) * k
-			ring := 9 + 30*math.Max(p, 0)
-			a := 0.35
-			if near {
-				a = 0.95
-			}
-			a *= clamp((1-p)/0.15, 0, 1)
-			vector.StrokeCircle(dst, float32(x), float32(y), float32(9), 1, alpha(col, 0.5*a), true)
-			if p > -dropLate/dropWindow {
-				vector.StrokeCircle(dst, float32(x), float32(y), float32(ring), 2, alpha(col, a), true)
-			}
-			if p <= 0.02 && p > -0.08 {
-				circle(dst, x, y, 14, alpha(col, 0.35))
-			}
+	y := columnTop + 14 + math.Sin(f.t*3+h.TX)*2
+	p := (h.Beat - f.songT) / dropWindow // 1 as it opens, 0 on the beat
+	if h.Done != 0 || p > 1 {
+		// Waiting, or gone by: a thin beam.
+		for k, w := range []float64{7, 4, 1.5} {
+			a := []float64{0.10, 0.16, 0.35}[k] * fade * pulse
+			glowRect(dst, x-w, columnTop, 2*w, h.TY-columnTop, alpha(col, a))
 		}
-		r := 7.0
-		if near && p <= 1 {
-			r = 9
+		if h.Done == 0 {
+			drawGlyph(dst, h.Button, keyboard, x, y, 7, 1)
 		}
-		drawGlyph(dst, h.Button, keyboard, x, y, r, 1)
+		return
 	}
+	// Open: wide, narrowing to the beat; brighter with the sleigh in it.
+	hw := h.halfWidth(f.songT)
+	in := math.Abs(h.TX-(f.cam+f.sx-6)) <= hw
+	a := 0.13
+	if in {
+		a = 0.22
+	}
+	a *= clamp((1-p)/0.12, 0, 1)
+	glowRect(dst, x-hw, columnTop, 2*hw, h.TY-columnTop, alpha(col, a))
+	glowRect(dst, x-hw*0.45, columnTop, hw*0.9, h.TY-columnTop, alpha(col, a*0.8))
+	glowRect(dst, x-1.5, columnTop, 3, h.TY-columnTop, alpha(col, 0.5))
+	// Its edges, closing in.
+	edge := alpha(col, math.Min(1, a*4.5))
+	rect(dst, x-hw-1, columnTop, 2, h.TY-columnTop, edge)
+	rect(dst, x+hw-1, columnTop, 2, h.TY-columnTop, edge)
+	// On the beat, a flash down its length.
+	if p <= 0.03 && p > -0.1 {
+		glowRect(dst, x-8, columnTop, 16, h.TY-columnTop, alpha(col, 0.45))
+	}
+	r := 7.0
+	if in {
+		r = 9
+	}
+	drawGlyph(dst, h.Button, keyboard, x, y, r, 1)
 }
 
 func (f *Flight) drawGoodies(dst *ebiten.Image) {

@@ -67,7 +67,7 @@ func (b *Bot) fly(in *Input, f *Flight) {
 		// Be under the column when its beat comes.
 		if wait := h.Beat - f.songT; wait < dropWindow+0.6 && wait > -dropLate && tx == 140 {
 			colAt := h.TX - (f.cam + wait*scrollSpeed)
-			tx = colAt + 6 + (b.rng.Float64()-0.5)*20*(1-b.skill)
+			tx = colAt + 6 + (b.rng.Float64()-0.5)*12*(1-b.skill)
 		}
 		if f.songT >= h.Beat+b.aimed[h] && f.songT < h.Beat+dropLate {
 			btn := h.Button
