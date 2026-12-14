@@ -120,6 +120,10 @@ func (m *MapScreen) urgent() int {
 
 // Update returns a city to fly to, or -1 when the night's over, and true.
 func (m *MapScreen) Update(in *Input) (int, bool) {
+	// The tune for the city picked, made while the player decides.
+	if m.sel >= 0 {
+		ensureTune(flightTune(m.run, m.sel))
+	}
 	m.t++
 	if m.shownT < m.run.T {
 		// The dawn sweeps on, an hour in about half a second.

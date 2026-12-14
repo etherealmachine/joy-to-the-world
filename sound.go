@@ -53,7 +53,7 @@ func initSound() {
 	// off the main thread.
 	go func() {
 		for _, name := range []string{"title", "map", "flight0", "flight1", "flight2", "flight3", "end"} {
-			b := renderTune(songs[name])
+			b := renderTune(songFor(name))
 			tunesMu.Lock()
 			tunes[name] = b
 			tunesMu.Unlock()
@@ -263,7 +263,86 @@ type Song struct {
 	BPM        float64
 	Drums      bool
 	Bells      bool
-	Gentle     bool // softer: no echo, a slower arpeggio
+	Gentle     bool   // softer: no echo, a slower arpeggio
+	Key        string // its tonic, for a region's mode: "C", "F"
+	Mode       string // the region's mode it's played in; "" for major
+}
+
+// Modes re-tune a major tune into a region's own sound: each semitone
+// above the tonic moves by so many. The same melody, rhythm and chords,
+// their notes bent into the mode.
+var modes = map[string][12]int{
+	// Phrygian, the in scale's seven-note cousin: Japan.
+	"in": {0, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1},
+	// Major pentatonic, no fourth or seventh: China, Korea, Thailand.
+	"pentatonic": {0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, -2},
+	// Hijaz: a flat second, the third kept, flat sixth and seventh.
+	"hijaz": {0, 0, -1, 0, 0, 0, 0, 0, 0, -1, 0, -1},
+	// Bhairav: flat second and sixth over a major third and seventh.
+	"bhairav": {0, 0, -1, 0, 0, 0, 0, 0, 0, -1, 0, 0},
+	// Mixolydian, the flattened seventh of highlife and the Andes.
+	"mixolydian": {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1},
+	// Harmonic minor, a tango's.
+	"tango": {0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0},
+	// Natural minor: the long northern night.
+	"minor": {0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, -1},
+	// Lydian, the raised fourth, bright and drifting: bossa nova.
+	"lydian": {0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0},
+}
+
+// cityMode is the mode a city's flight tune is played in.
+var cityMode = map[string]string{
+	"Tokyo": "in", "Seoul": "pentatonic", "Beijing": "pentatonic", "Hong Kong": "pentatonic", "Bangkok": "pentatonic",
+	"Mumbai": "bhairav", "Dubai": "hijaz", "Cairo": "hijaz",
+	"Lagos": "mixolydian", "Nairobi": "mixolydian",
+	"Moscow": "minor", "Reykjavik": "minor",
+	"Buenos Aires": "tango", "Rio de Janeiro": "lydian", "Mexico City": "mixolydian",
+}
+
+// tuneID names a song in a mode: "flight2:hijaz".
+func tuneID(base, mode string) string {
+	if mode == "" {
+		return base
+	}
+	return base + ":" + mode
+}
+
+// songFor is the song a tune id names, in its mode.
+func songFor(id string) Song {
+	base, mode, _ := strings.Cut(id, ":")
+	s := songs[base]
+	s.Mode = mode
+	return s
+}
+
+// bend moves a MIDI note into the song's mode.
+func (s Song) bend(m float64) float64 {
+	if s.Mode == "" {
+		return m
+	}
+	rel := (int(math.Round(m)) - noteIndex[s.Key] + 120) % 12
+	return m + float64(modes[s.Mode][rel])
+}
+
+var rendering = map[string]bool{}
+
+// ensureTune starts making a tune, off the main thread, if it isn't made.
+func ensureTune(id string) {
+	if actx == nil {
+		return
+	}
+	tunesMu.Lock()
+	defer tunesMu.Unlock()
+	if _, ok := tunes[id]; ok || rendering[id] {
+		return
+	}
+	rendering[id] = true
+	go func() {
+		b := renderTune(songFor(id))
+		tunesMu.Lock()
+		tunes[id] = b
+		tunesMu.Unlock()
+	}()
 }
 
 var songs = map[string]Song{
@@ -280,12 +359,12 @@ var songs = map[string]Song{
 		"F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 E5:1 D5:1 D5:1 E5:1 D5:2 G5:2 " +
 		"E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 " +
 		"F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 G5:1 G5:1 F5:1 D5:1 C5:4",
-		Chords: "C C C F Dm G G C C C C F Dm G G7 C C C C C F C D7 G C C C C F C G7 C", ChordBeats: 4, Meter: 4, BPM: 160, Drums: true, Bells: true},
+		Chords: "C C C F Dm G G C C C C F Dm G G7 C C C C C F C D7 G C C C C F C G7 C", ChordBeats: 4, Meter: 4, BPM: 160, Drums: true, Bells: true, Key: "C"},
 	"flight1": {Melody: "C5:1.5 Bb4:.5 A4:1 G4:1 F4:1 G4:1 A4:1 F4:1 G4:.5 A4:.5 Bb4:.5 G4:.5 A4:1.5 G4:.5 F4:1 E4:1 F4:2 " +
 		"C5:1.5 Bb4:.5 A4:1 G4:1 F4:1 G4:1 A4:1 F4:1 G4:.5 A4:.5 Bb4:.5 G4:.5 A4:1.5 G4:.5 F4:1 E4:1 F4:2 " +
 		"G4:1.5 A4:.5 Bb4:1 G4:1 A4:1.5 Bb4:.5 C5:1 G4:1 A4:.5 B4:.5 C5:1 D5:.5 E5:.5 F5:1 E5:1 D5:1 C5:2 " +
 		"C5:1.5 Bb4:.5 A4:1 G4:1 F4:1 G4:1 A4:1 F4:1 D5:.5 D5:.5 D5:.5 D5:.5 C5:1.5 Bb4:.5 A4:1 G4:1 F4:2",
-		Chords: "F F C F F F C F C F F C F F Bb C", ChordBeats: 4, Meter: 4, BPM: 150, Drums: true, Bells: true},
+		Chords: "F F C F F F C F C F F C F F Bb C", ChordBeats: 4, Meter: 4, BPM: 150, Drums: true, Bells: true, Key: "F"},
 	"flight2": weWishYou(168),
 	"flight3": joyToTheWorld(136, false),
 	"end":     weWishYou(140),
@@ -295,7 +374,7 @@ func weWishYou(bpm float64) Song {
 	return Song{Melody: "R:2 D4:1 G4:1 G4:.5 A4:.5 G4:.5 F#4:.5 E4:1 E4:1 E4:1 A4:1 A4:.5 B4:.5 A4:.5 G4:.5 F#4:1 D4:1 D4:1 " +
 		"B4:1 B4:.5 C5:.5 B4:.5 A4:.5 G4:1 E4:1 D4:.5 D4:.5 E4:1 A4:1 F#4:1 G4:2 D4:1 " +
 		"G4:1 G4:1 G4:1 F#4:2 F#4:1 G4:1 F#4:1 E4:1 D4:2 A4:1 B4:1 A4:.5 A4:.5 G4:.5 G4:.5 D5:1 D4:1 D4:.5 D4:.5 E4:1 A4:1 F#4:1 G4:3",
-		Chords: "D G C A7 D B7 Em A7 G G D A7 D G C D7 G", ChordBeats: 3, Meter: 3, BPM: bpm, Drums: true, Bells: true}
+		Chords: "D G C A7 D B7 Em A7 G G D A7 D G C D7 G", ChordBeats: 3, Meter: 3, BPM: bpm, Drums: true, Bells: true, Key: "G"}
 }
 
 func joyToTheWorld(bpm float64, gentle bool) Song {
@@ -303,7 +382,7 @@ func joyToTheWorld(bpm float64, gentle bool) Song {
 		"C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 C5:.5 C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 E4:.5 " +
 		"E4:.5 E4:.5 E4:.5 E4:.25 F4:.25 G4:1.5 F4:.25 E4:.25 D4:.5 D4:.5 D4:.5 D4:.25 E4:.25 F4:1.5 E4:.25 D4:.25 " +
 		"C4:.5 C5:1 A4:.5 G4:.75 F4:.25 E4:.5 F4:.5 E4:1 D4:1 C4:2",
-		Chords: "C F G C F G C C C C C C C G G7 C C G7 C C", ChordBeats: 2, Meter: 4, BPM: bpm, Drums: !gentle, Bells: !gentle, Gentle: gentle}
+		Chords: "C F G C F G C C C C C C C G G7 C C G7 C C", ChordBeats: 2, Meter: 4, BPM: bpm, Drums: !gentle, Bells: !gentle, Gentle: gentle, Key: "C"}
 }
 
 type note struct {
@@ -321,7 +400,7 @@ func (s Song) parse() ([]note, float64) {
 		d, _ := strconv.ParseFloat(p[1], 64)
 		if p[0] != "R" {
 			f := freq(p[0])
-			out = append(out, note{at * beat, d * beat, 69 + 12*math.Log2(f/440)})
+			out = append(out, note{at * beat, d * beat, s.bend(69 + 12*math.Log2(f/440))})
 		}
 		at += d
 	}
@@ -423,6 +502,9 @@ func renderTune(s Song) []byte {
 	for ci := 0; ci < 2*per; ci++ {
 		pass, k0 := ci/per, ci%per
 		tones := chordTones(chords[k0%len(chords)])
+		for i := range tones {
+			tones[i] = s.bend(tones[i])
+		}
 		c0 := float64(pass)*once + float64(k0)*s.ChordBeats*beat
 		cl := s.ChordBeats * beat
 		arp := []int{0, 1, 2, 3, 2, 1}
@@ -601,6 +683,9 @@ func startMusic() {
 	b, ok := tunes[musicID]
 	tunesMu.Unlock()
 	if !ok {
+		ensureTune(musicID)
+	}
+	if !ok {
 		return
 	}
 	loop := audio.NewInfiniteLoop(bytes.NewReader(b), int64(len(b)))
@@ -636,6 +721,18 @@ func musicTime() (float64, bool) {
 	}
 	musicLast = p
 	return float64(musicLoops)*musicLen + p, true
+}
+
+// pauseMusic holds the tune where it is, or lets it go on.
+func pauseMusic(on bool) {
+	if music == nil {
+		return
+	}
+	if on {
+		music.Pause()
+	} else {
+		music.Play()
+	}
 }
 
 func updateSound() {
@@ -720,7 +817,16 @@ func writeWavs(dir string) error {
 			out[fmt.Sprintf("voice-%s-%d", k, i+1)] = v
 		}
 	}
-	for name, s := range songs {
+	ids := []string{}
+	for name := range songs {
+		ids = append(ids, name)
+	}
+	for mode := range modes {
+		ids = append(ids, tuneID("flight0", mode))
+	}
+	for _, name := range ids {
+		s := songFor(name)
+		name = strings.ReplaceAll(name, ":", "-")
 		t := time.Now()
 		out["tune-"+name] = renderTune(s)
 		peak, sum := 0.0, 0.0

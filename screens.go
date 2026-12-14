@@ -50,7 +50,7 @@ func (s *TitleScreen) Update(in *Input) bool {
 		s.two = !s.two
 		playSound("tick")
 	}
-	if in.Pressed(BtnA) || in.Pressed(Start) {
+	if in.Pressed(BtnA) {
 		if s.two && s.pads >= 2 {
 			s.stage = 1
 			playSound("tick")

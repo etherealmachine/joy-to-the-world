@@ -138,7 +138,7 @@ func NewFlight(r *Run, ci int) *Flight {
 	f := &Flight{run: r, city: ci, style: styleFor(cities[ci].Name), sx: -70, sy: 90}
 	f.rng = rand.New(rand.NewPCG(r.Seed, uint64(ci)*7919+17))
 	f.generate(r.Difficulty())
-	f.tune = fmt.Sprintf("flight%d", len(r.Order)%4)
+	f.tune = flightTune(r, ci)
 	f.setBeats()
 	return f
 }
@@ -250,10 +250,16 @@ func (f *Flight) generate(diff float64) {
 	}
 }
 
+// flightTune is the tune a city's flown to: the night's carols in turn,
+// in the city's region's mode.
+func flightTune(r *Run, ci int) string {
+	return tuneID(fmt.Sprintf("flight%d", len(r.Order)%4), cityMode[cities[ci].Name])
+}
+
 // setBeats gives each house a present's going its moment: a note of the
 // melody about when its column passes the middle of the screen.
 func (f *Flight) setBeats() {
-	onsets, length := songs[f.tune].Onsets()
+	onsets, length := songFor(f.tune).Onsets()
 	prev := -1.0
 	for i := range f.houses {
 		h := &f.houses[i]

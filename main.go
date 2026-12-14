@@ -40,6 +40,7 @@ type Game struct {
 	shotPath  string
 	shotFrame int
 	quit      bool
+	menu      *Menu // open over the game, paused, when not nil
 }
 
 var (
@@ -55,6 +56,7 @@ var (
 	flagWindow   = flag.Int("scale", 3, "window size, in screen pixels a game pixel")
 	flagSim      = flag.Bool("sim", false, "print simulated whole runs at a few skills and quit")
 	flagWavs     = flag.String("wavs", "", "write every tune and sound to this folder as WAVs and quit")
+	flagMenu     = flag.Bool("menu", false, "open the pause menu at the start, for shots")
 	flagPads     = flag.Int("pads", 0, "pretend this many controllers are connected, for shots")
 	flagKids     = flag.Bool("kids", false, "every house a child awake")
 	flagShowcase = flag.Bool("showcase", false, "every other house one of the city's own buildings, in turn")
@@ -107,6 +109,9 @@ func main() {
 		g.toEnd()
 	default:
 		g.toTitle()
+	}
+	if *flagMenu {
+		g.openMenu()
 	}
 	ebiten.SetWindowSize(ScreenW**flagWindow, ScreenH**flagWindow)
 	ebiten.SetWindowTitle("Joy to the World")
@@ -167,6 +172,14 @@ func (g *Game) Update() error {
 	g.in.roles = g.state == StateFlight
 	g.in.Update()
 	updateSound()
+	if g.menu != nil {
+		g.updateMenu()
+		return nil
+	}
+	if g.in.Pressed(Start) && (g.state != StateTitle || g.title.stage == 0) {
+		g.openMenu()
+		return nil
+	}
 	switch g.state {
 	case StateTitle:
 		if g.title.Update(&g.in) {
@@ -210,6 +223,9 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	case StateEnd:
 		g.end.Draw(screen)
 	}
+	if g.menu != nil {
+		g.menu.Draw(screen)
+	}
 	if g.shotPath != "" && g.frame >= g.shotFrame {
 		saveShot(screen, g.shotPath)
 		g.quit = true
@@ -230,3 +246,74 @@ func saveShot(screen *ebiten.Image, path string) {
 }
 
 func (g *Game) Layout(w, h int) (int, int) { return ScreenW, ScreenH }
+
+// Menu is the pause menu, Escape or Start: carry on, back to the title,
+// or quit.
+type Menu struct {
+	items []string
+	sel   int
+	t     float64
+}
+
+func (g *Game) openMenu() {
+	items := []string{"Resume", "Back to title", "Quit"}
+	if g.state == StateTitle {
+		items = []string{"Resume", "Quit"}
+	}
+	g.menu = &Menu{items: items}
+	pauseMusic(true)
+	playSound("tick")
+}
+
+func (g *Game) updateMenu() {
+	m := g.menu
+	m.t += dt
+	in := &g.in
+	switch {
+	case in.Pressed(Up):
+		m.sel = (m.sel + len(m.items) - 1) % len(m.items)
+		playSound("tick")
+	case in.Pressed(Down):
+		m.sel = (m.sel + 1) % len(m.items)
+		playSound("tick")
+	case in.Pressed(Start) || in.Pressed(BtnB):
+		g.closeMenu()
+	case in.Pressed(BtnA):
+		switch m.items[m.sel] {
+		case "Resume":
+			g.closeMenu()
+		case "Back to title":
+			g.menu = nil
+			pauseMusic(false)
+			g.run = NewRun(rand.Uint64())
+			g.world = nil
+			g.in.twoPlayer = false
+			g.toTitle()
+		case "Quit":
+			g.quit = true
+		}
+	}
+}
+
+func (g *Game) closeMenu() {
+	g.menu = nil
+	pauseMusic(false)
+	playSound("tick")
+}
+
+func (m *Menu) Draw(dst *ebiten.Image) {
+	rect(dst, 0, 0, ScreenW, ScreenH, rgba(0x05081880))
+	h := 40 + 18*float64(len(m.items))
+	x, y := ScreenW/2-80.0, ScreenH/2-h/2
+	panel(dst, x, y, 160, h)
+	drawTextShadow(dst, "PAUSED", ScreenW/2, y+12, 8, rgba(0xe5484dff), AlignCenter)
+	for i, it := range m.items {
+		c := rgba(0x9aa3b8ff)
+		iy := y + 34 + float64(i)*18
+		if i == m.sel {
+			c = rgba(0xffffffff)
+			drawTextShadow(dst, ">", x+22, iy, 8, rgba(0xffd34dff), AlignCenter)
+		}
+		drawTextShadow(dst, it, ScreenW/2, iy, 8, c, AlignCenter)
+	}
+}
