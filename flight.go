@@ -322,7 +322,7 @@ func (f *Flight) Update(in *Input) bool {
 	} else {
 		x, y := in.Stick()
 		f.sy = clamp(f.sy+y*sleighSpeed*dt, sleighMinY, sleighMaxY)
-		// Over a column with its window open, the sleigh holds to it,
+		// Once the sleigh touches a column, it holds to it,
 		// up and down still the player's, till its present's gone one
 		// way or another.
 		if f.lock != nil && f.lock.Done != 0 {
@@ -331,8 +331,13 @@ func (f *Flight) Update(in *Input) bool {
 		if f.lock == nil {
 			for i := range f.houses {
 				h := &f.houses[i]
-				if h.Target == Nice && h.Done == 0 && f.songT >= h.Beat-dropWindow &&
-					math.Abs(h.TX-(f.cam+f.sx-6)) <= h.halfWidth(f.songT) {
+				// The column as wide as it's drawn: its window's, or the
+				// thin beam's before it opens.
+				reach := 10.0
+				if f.songT >= h.Beat-dropWindow {
+					reach = h.halfWidth(f.songT)
+				}
+				if h.Target == Nice && h.Done == 0 && math.Abs(h.TX-(f.cam+f.sx-6)) <= reach {
 					f.lock = h
 					break
 				}
