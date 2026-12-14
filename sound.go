@@ -19,9 +19,9 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/audio/wav"
 )
 
-// Sound is chiptune, made here at start: pulse waves for the tune and its
-// echo and arpeggios, a stepped triangle for the bass, noise for the
-// drums, and sleigh bells. The voices are macOS's say (`make voices`).
+// Sound is a 16-bit console's, made here at start: flute, glockenspiel,
+// harp, strings, a plucked bass, soft drums and sleigh bells, in stereo
+// through an echo. The voices are macOS's say (`make voices`).
 
 //go:embed assets/voice/*.wav
 var voiceFS embed.FS
@@ -72,27 +72,7 @@ func initSound() {
 	}()
 }
 
-// --- Oscillators ---
-
-// pulse is a square wave of duty d at phase ph (cycles).
-func pulse(ph, d float64) float64 {
-	if ph-math.Floor(ph) < d {
-		return 1
-	}
-	return -1
-}
-
-// tri is the NES's triangle: sixteen steps up and down.
-func tri(ph float64) float64 {
-	p := ph - math.Floor(ph)
-	v := 4*math.Abs(p-0.5) - 1
-	return math.Round(v*7.5) / 7.5
-}
-
-// chipNoise is white noise, held at rate samples a second: lower is grittier.
-func chipNoise(t, rate float64) float64 {
-	return float64(hash2(int(t*rate), 977)&0xffff)/32768 - 1
-}
+// --- Notes ---
 
 func freq(n string) float64 {
 	oct, _ := strconv.Atoi(n[len(n)-1:])
@@ -136,7 +116,7 @@ func fx(secs float64, voice func(t float64) float64) []byte {
 	lp := 0.0
 	for i := 0; i < n; i++ {
 		v := voice(float64(i) / sampleRate)
-		lp += (v - lp) * 0.55
+		lp += (v - lp) * 0.7
 		put(b, i, lp)
 	}
 	return b
@@ -148,70 +128,86 @@ func put(b []byte, i int, v float64) {
 	b[i*4+2], b[i*4+3] = byte(s), byte(s>>8)
 }
 
-// arpFx is notes, each step seconds, a pulse of duty d, ringing out.
-func arpFx(step, d, gain float64, notes ...float64) []byte {
-	total := step*float64(len(notes)) + 0.12
-	return fx(total, func(t float64) float64 {
-		k := int(t / step)
-		if k >= len(notes) {
-			k = len(notes) - 1
+func makeEffects() {
+	// Pickups: a glockenspiel's two notes for a candy cane, a harp's run
+	// for cookies, a marimba's for milk.
+	sfx["candy"] = notesFx(0.06, glock, 0.3, 88, 95)
+	sfx["cookie"] = notesFx(0.05, glock, 0.26, 84, 88, 91, 96)
+	sfx["milk"] = notesFx(0.07, marimba, 0.4, 79, 84, 88)
+	// Drops, by how well timed.
+	sfx["perfect"] = fx(1.0, func(t float64) float64 {
+		v := 0.0
+		for k, n := range []float64{84, 88, 91, 96, 100, 103} {
+			v += glock(midiFreq(n), t-float64(k)*0.045) * 0.16
 		}
-		s := t - float64(k)*step
-		f := midiFreq(notes[k])
-		env := math.Exp(-s * 10)
-		if k == len(notes)-1 {
-			env = math.Exp(-s * 7)
+		return v + bell(2093, t-0.25)*0.12 + jingle(t-0.05, 1)*0.5
+	})
+	sfx["great"] = notesFx(0.05, glock, 0.24, 84, 88, 91, 96)
+	sfx["good"] = notesFx(0.06, glock, 0.24, 79, 84, 88)
+	sfx["ok"] = notesFx(0.07, marimba, 0.35, 76, 79)
+	sfx["chime"] = fx(0.7, func(t float64) float64 { return bell(1568, t)*0.1 + bell(2093, t-0.05)*0.07 })
+	sfx["throw"] = fx(0.3, func(t float64) float64 {
+		return softNoise(t, 1800+5000*t) * math.Sin(math.Pi*t/0.3) * 0.18
+	})
+	sfx["miss"] = notesFx(0.11, marimba, 0.4, 67, 62)
+	sfx["alarm"] = fx(0.6, func(t float64) float64 {
+		f := midiFreq(76)
+		if int(t/0.15)%2 == 1 {
+			f = midiFreq(71)
 		}
-		return pulse(f*t, d) * env * gain
+		s := math.Mod(t, 0.15)
+		return (math.Sin(2*math.Pi*f*t) + 0.3*math.Sin(6*math.Pi*f*t)) * math.Min(1, s*80) * math.Exp(-s*6) * 0.18 * math.Min(1, (0.6-t)*20)
+	})
+	sfx["tick"] = notesFx(0.02, marimba, 0.3, 91)
+	sfx["go"] = fx(1.0, func(t float64) float64 {
+		v := 0.0
+		for k, n := range []float64{72, 76, 79, 84, 88, 91, 96} {
+			v += glock(midiFreq(n), t-float64(k)*0.05) * 0.14
+		}
+		return v + jingle(t-0.1, 0)*0.6
 	})
 }
 
-func makeEffects() {
-	// Pickups: a coin's two notes for a candy cane, a brighter three for
-	// cookies, a softer three for milk.
-	sfx["candy"] = arpFx(0.045, 0.25, 0.22, 88, 95)
-	sfx["cookie"] = arpFx(0.04, 0.25, 0.22, 84, 88, 91, 96)
-	sfx["milk"] = arpFx(0.05, 0.5, 0.18, 79, 84, 88)
-	// Drops, by how well timed.
-	sfx["perfect"] = fx(0.6, func(t float64) float64 {
+// notesFx is notes, each step seconds, on an instrument.
+func notesFx(step float64, inst func(f, s float64) float64, gain float64, notes ...float64) []byte {
+	return fx(step*float64(len(notes))+0.6, func(t float64) float64 {
 		v := 0.0
-		for k, n := range []float64{84, 88, 91, 96, 100} {
-			if s := t - float64(k)*0.035; s > 0 {
-				v += pulse(midiFreq(n)*s, 0.25) * math.Exp(-s*9) * 0.13
-			}
+		for k, n := range notes {
+			v += inst(midiFreq(n), t-float64(k)*step)
 		}
-		if s := t - 0.17; s > 0 {
-			v += bell(2093, s) * 0.18
-		}
-		return v
+		return v * gain
 	})
-	sfx["great"] = arpFx(0.04, 0.25, 0.2, 84, 88, 91, 96)
-	sfx["good"] = arpFx(0.05, 0.25, 0.2, 79, 84, 88)
-	sfx["ok"] = arpFx(0.06, 0.5, 0.18, 76, 79)
-	sfx["chime"] = fx(0.5, func(t float64) float64 { return bell(1568, t)*0.12 + bell(2093, t-0.05)*0.08 })
-	sfx["throw"] = fx(0.18, func(t float64) float64 {
-		return chipNoise(t, 9000-30000*t) * math.Exp(-t*14) * 0.25
-	})
-	sfx["miss"] = fx(0.3, func(t float64) float64 {
-		return pulse((300-700*t)*t, 0.5) * math.Exp(-t*6) * 0.2
-	})
-	sfx["alarm"] = fx(0.42, func(t float64) float64 {
-		f := 880.0
-		if int(t/0.07)%2 == 1 {
-			f = 622
-		}
-		return pulse(f*t, 0.5) * 0.14 * math.Min(1, (0.42-t)*20)
-	})
-	sfx["tick"] = arpFx(0.02, 0.25, 0.14, 91)
-	sfx["go"] = fx(0.7, func(t float64) float64 {
-		v := 0.0
-		for k, n := range []float64{72, 76, 79, 84, 88, 91, 96} {
-			if s := t - float64(k)*0.045; s > 0 && s < 0.2 {
-				v += pulse(midiFreq(n)*s, 0.25) * math.Exp(-s*12) * 0.16
-			}
-		}
-		return v + jingle(t-0.1, 0)*0.5
-	})
+}
+
+// --- Instruments: sampled-sounding, as on a 16-bit console ---
+
+// glock is a glockenspiel struck at f, s seconds after: a little FM.
+func glock(f, s float64) float64 {
+	if s < 0 || s > 2 {
+		return 0
+	}
+	m := 1.2 * math.Exp(-s*9) * math.Sin(2*math.Pi*f*3.5*s)
+	return math.Sin(2*math.Pi*f*s+m) * math.Exp(-s*3.2) * math.Min(1, s*600)
+}
+
+// marimba is a soft mallet at f.
+func marimba(f, s float64) float64 {
+	if s < 0 || s > 1.5 {
+		return 0
+	}
+	return (math.Sin(2*math.Pi*f*s)*math.Exp(-s*7) + 0.35*math.Sin(2*math.Pi*f*4*s)*math.Exp(-s*22)) * math.Min(1, s*500)
+}
+
+// softNoise is noise smoothed to about cutoff hertz.
+func softNoise(t, cutoff float64) float64 {
+	r := sampleRate / math.Max(cutoff, 50)
+	i := t * sampleRate / r
+	k := math.Floor(i)
+	a := float64(hash2(int(k), 977)&0xffff)/32768 - 1
+	b := float64(hash2(int(k)+1, 977)&0xffff)/32768 - 1
+	u := i - k
+	u = u * u * (3 - 2*u)
+	return a + (b-a)*u
 }
 
 // bell is a struck bell at frequency n, s seconds after.
@@ -330,139 +326,204 @@ func (s Song) Onsets() ([]float64, float64) {
 	return out, 2 * l
 }
 
-// renderTune arranges and renders a song, twice through: the second time
-// with a fuller lead doubled an octave up, the arpeggio turned about.
+// renderTune arranges and renders a song for a 16-bit console's sound:
+// a flute lead (doubled the second time through by a glockenspiel), a
+// harp's arpeggios over strings, a plucked bass, soft drums and sleigh
+// bells, in stereo, through a ping-pong echo.
 func renderTune(s Song) []byte {
 	notes, once := s.parse()
 	total := 2 * once
 	beat := 60 / s.BPM
 	n := int(total * sampleRate)
-	buf := make([]float64, n)
-	add := func(at, dur float64, gain float64, voice func(s, t float64) float64) {
+	type bus struct {
+		buf       []float64
+		pan, echo float64 // -1 left to 1 right; how much to the echo
+		lp        float64 // one-pole lowpass, 0..1 (1 is none)
+	}
+	newBus := func(pan, echo, lp float64) *bus { return &bus{make([]float64, n), pan, echo, lp} }
+	lead := newBus(0, 0.35, 0.5)
+	glk := newBus(0.3, 0.4, 1)
+	harp := newBus(-0.35, 0.35, 0.6)
+	pad := newBus(0.15, 0.3, 0.08)
+	bass := newBus(0, 0.05, 0.25)
+	drums := newBus(0.1, 0.12, 0.6)
+	hats := newBus(0.45, 0.1, 1)
+	bells := newBus(-0.3, 0.2, 1)
+	add := func(b *bus, at, dur, gain float64, voice func(s, t float64) float64) {
 		i0 := int(at * sampleRate)
 		i1 := min(n, i0+int(dur*sampleRate))
 		for i := max(0, i0); i < i1; i++ {
-			s := float64(i-i0) / sampleRate
-			buf[i] += gain * voice(s, float64(i)/sampleRate)
+			b.buf[i] += gain * voice(float64(i-i0)/sampleRate, float64(i)/sampleRate)
 		}
 	}
-	// The lead: a quarter-duty pulse, vibrato on held notes, and an echo
-	// at an eighth-duty a dotted eighth behind.
-	lead := func(f, dur, duty float64) func(s, t float64) float64 {
+	// The flute: a sine with a little of its octave and twelfth, breath,
+	// a soft attack, vibrato coming in on held notes.
+	flute := func(f, dur float64) func(s, t float64) float64 {
 		return func(s, t float64) float64 {
-			env := math.Min(1, s*250) * (0.75 + 0.25*math.Exp(-s*12))
-			if rel := dur*0.92 - s; rel < 0 {
-				env *= math.Max(0, 1+rel*25)
+			env := math.Min(1, s/0.035) * (0.85 + 0.15*math.Exp(-s*6))
+			if rel := dur*0.95 - s; rel < 0 {
+				env *= math.Max(0, 1+rel*14)
 			}
 			vib := 1.0
-			if s > 0.18 {
-				vib += 0.006 * math.Sin(2*math.Pi*5.5*s) * math.Min(1, (s-0.18)*4)
+			if s > 0.2 {
+				vib += 0.005 * math.Sin(2*math.Pi*5.2*s) * math.Min(1, (s-0.2)*3)
 			}
-			return pulse(f*vib*s, duty) * env
+			ph := 2 * math.Pi * f * vib * s
+			return (math.Sin(ph)+0.22*math.Sin(2*ph)+0.08*math.Sin(3*ph))*env + softNoise(t, 3000)*0.03*env
 		}
 	}
 	for pass := 0.0; pass < 2; pass++ {
 		for _, nt := range notes {
 			f, at := midiFreq(nt.m), pass*once+nt.at
-			duty := 0.25
-			if pass == 1 && !s.Gentle {
-				duty = 0.5
-				add(at, nt.dur+0.05, 0.045, lead(2*f, nt.dur, 0.25))
-			}
-			add(at, nt.dur+0.05, 0.16, lead(f, nt.dur, duty))
-			if !s.Gentle {
-				add(at+0.75*beat, nt.dur+0.05, 0.06, lead(f, nt.dur, 0.125))
+			add(lead, at, nt.dur+0.12, 0.22, flute(f, nt.dur))
+			if pass == 1 {
+				add(glk, at, 1.6, 0.09, func(s, _ float64) float64 { return glock(2*f, s) })
 			}
 		}
 	}
-	// The chords: an arpeggio in sixteenths (eighths when gentle), and
-	// the bass in eighths on the triangle.
-	chords := strings.Fields(s.Chords)
-	step := beat / 4
-	if s.Gentle {
-		step = beat / 2
+	// The harp: Karplus-Strong plucks, arpeggiating the chord.
+	pluck := func(f, dur, damp float64, seed int) func(s, t float64) float64 {
+		l := int(sampleRate / f)
+		ring := make([]float64, l)
+		for i := range ring {
+			ring[i] = float64(hash2(i, seed)&0xffff)/32768 - 1
+		}
+		pos, last := 0, 0.0
+		return func(s, _ float64) float64 {
+			v := ring[pos]
+			nxt := ring[(pos+1)%l]
+			ring[pos] = damp * 0.5 * (v + nxt)
+			pos = (pos + 1) % l
+			last += (v - last) * 0.5
+			return last * math.Min(1, (dur-s)*30)
+		}
 	}
+	chords := strings.Fields(s.Chords)
 	per := int(math.Ceil(once/(s.ChordBeats*beat) - 1e-9))
+	step := beat / 2
+	if !s.Gentle && s.BPM < 150 {
+		step = beat / 4
+	}
 	for ci := 0; ci < 2*per; ci++ {
 		pass, k0 := ci/per, ci%per
 		tones := chordTones(chords[k0%len(chords)])
 		c0 := float64(pass)*once + float64(k0)*s.ChordBeats*beat
+		cl := s.ChordBeats * beat
 		arp := []int{0, 1, 2, 3, 2, 1}
 		if pass == 1 {
-			arp = []int{3, 2, 0, 1, 2, 0}
+			arp = []int{0, 2, 3, 1, 2, 3}
 		}
-		c1 := c0 + s.ChordBeats*beat
 		k := 0
-		for t := c0; t < c1-1e-6; t += step {
-			m := tones[arp[k%6]]
-			f := midiFreq(m)
-			add(t, step*1.5, 0.055, func(s, _ float64) float64 {
-				return pulse(f*s, 0.125) * math.Exp(-s*18)
-			})
+		for t := c0; t < c0+cl-1e-6; t += step {
+			f := midiFreq(tones[arp[k%6]])
+			add(harp, t, 1.2, 0.3, pluck(f, 1.2, 0.996, ci*31+k))
 			k++
 		}
+		// Strings: each chord tone three saws a little apart, swelling.
+		for vi, m := range tones[:3] {
+			for d := -1.0; d <= 1; d++ {
+				f := midiFreq(m-12) * (1 + d*0.004)
+				off := float64(vi) * 0.37
+				add(pad, c0, cl+0.25, 0.05, func(s, _ float64) float64 {
+					env := math.Min(1, s/0.25) * math.Min(1, (cl+0.25-s)/0.25)
+					ph := f*s + off
+					return (2*(ph-math.Floor(ph)) - 1) * env
+				})
+			}
+		}
+		// The bass, plucked, root and fifth on the beats.
 		root := tones[0] - 24
-		pattern := []float64{0, 12, 7, 12}
-		if s.Gentle {
-			pattern = []float64{0, 7, 12, 7}
+		pattern := []float64{0, 7, 12, 7}
+		if s.Meter == 3 {
+			pattern = []float64{0, 7, 7}
 		}
 		k = 0
-		for t := c0; t < c1-1e-6; t += beat / 2 {
-			f := midiFreq(root + pattern[k%4])
-			add(t, beat/2, 0.3, func(s, _ float64) float64 {
-				return tri(f*s) * math.Min(1, s*300) * math.Min(1, (beat/2-s)*60)
+		for t := c0; t < c0+cl-1e-6; t += beat {
+			f := midiFreq(root + pattern[k%len(pattern)])
+			add(bass, t, beat*0.95, 0.5, func(s, _ float64) float64 {
+				ph := 2 * math.Pi * f * s
+				return (math.Sin(ph) + 0.35*math.Sin(2*ph)*math.Exp(-s*8)) * math.Exp(-s*2.5) * math.Min(1, s*400) * math.Min(1, (beat*0.95-s)*40)
 			})
 			k++
 		}
 	}
-	// Drums: a kick on the one, a snare on the backbeat, hats in eighths,
-	// a fill at the end of every fourth bar.
+	// Drums, soft: a round kick, a brushed snare, a shaker.
 	if s.Drums {
 		kick := func(s, _ float64) float64 {
-			f := 45 + 110*math.Exp(-s*30)
-			return tri(f*s) * math.Exp(-s*12)
+			f := 50 + 70*math.Exp(-s*25)
+			return math.Sin(2*math.Pi*f*s) * math.Exp(-s*9)
 		}
 		snare := func(s, t float64) float64 {
-			return (chipNoise(t, 11000)*0.8 + tri(190*s)*0.5) * math.Exp(-s*20)
+			return (softNoise(t, 6000)*0.7 + math.Sin(2*math.Pi*180*s)*0.3) * math.Exp(-s*16)
 		}
-		hat := func(s, t float64) float64 { return chipNoise(t, 30000) * math.Exp(-s*70) }
+		shaker := func(s, t float64) float64 {
+			return softNoise(t, 14000) * math.Min(1, s*200) * math.Exp(-s*45)
+		}
 		bar := float64(s.Meter) * beat
 		for b := 0; float64(b)*bar < total-1e-6; b++ {
 			b0 := float64(b) * bar
 			for k := 0; k < s.Meter*2; k++ {
-				add(b0+float64(k)*beat/2, 0.06, 0.07+0.04*float64(1-k%2), hat)
+				add(hats, b0+float64(k)*beat/2, 0.1, 0.06+0.04*float64(k%2), shaker)
 			}
-			fill := b%4 == 3
+			fill := b%8 == 7
 			for k := 0; k < s.Meter; k++ {
 				t := b0 + float64(k)*beat
 				switch {
 				case fill && k == s.Meter-1:
-					for q := 0; q < 4; q++ {
-						add(t+float64(q)*beat/4, 0.15, 0.16+0.04*float64(q), snare)
+					for q := 0; q < 3; q++ {
+						add(drums, t+float64(q)*beat/3, 0.2, 0.14+0.05*float64(q), snare)
 					}
 				case k == 0:
-					add(t, 0.3, 0.55, kick)
+					add(drums, t, 0.35, 0.6, kick)
 				case s.Meter == 4 && k == 2:
-					add(t, 0.3, 0.45, kick)
-					add(t+beat/2, 0.3, 0.3, kick)
+					add(drums, t, 0.35, 0.45, kick)
 				case s.Meter == 3:
-					add(t, 0.15, 0.17, snare)
+					add(drums, t, 0.2, 0.12, snare)
 				default:
-					add(t, 0.15, 0.26, snare)
+					add(drums, t, 0.2, 0.2, snare)
 				}
 			}
 		}
 	}
 	if s.Bells {
 		for t, k := beat/2, 0; t < total; t, k = t+beat, k+1 {
-			add(t, 0.25, 0.5, func(s, _ float64) float64 { return jingle(s, k) })
+			add(bells, t, 0.25, 0.3, func(s, _ float64) float64 { return jingle(s, k) })
+		}
+	}
+
+	// The mix: each bus filtered and panned, part of it to a ping-pong
+	// echo that loops round the tune's end so the loop is seamless.
+	L, R := make([]float64, n), make([]float64, n)
+	sendL, sendR := make([]float64, n), make([]float64, n)
+	for _, b := range []*bus{lead, glk, harp, pad, bass, drums, hats, bells} {
+		gl, gr := math.Sqrt((1-b.pan)/2)*1.41, math.Sqrt((1+b.pan)/2)*1.41
+		y := 0.0
+		for i, v := range b.buf {
+			y += (v - y) * b.lp
+			L[i] += y * gl
+			R[i] += y * gr
+			sendL[i] += y * gl * b.echo
+			sendR[i] += y * gr * b.echo
+		}
+	}
+	dl, dr := int(beat*0.75*sampleRate), int(beat*1.5*sampleRate)
+	el, er := make([]float64, n), make([]float64, n)
+	lpl, lpr := 0.0, 0.0
+	for pass := 0; pass < 2; pass++ { // twice, so the tail wraps the loop
+		for i := 0; i < n; i++ {
+			il, ir := (i-dl+n)%n, (i-dr+n)%n
+			lpl += (el[ir]*0.4 + sendR[il] - lpl) * 0.35
+			lpr += (er[il]*0.4 + sendL[ir] - lpr) * 0.35
+			el[i], er[i] = lpl, lpr
 		}
 	}
 	b := make([]byte, n*4)
-	lp := 0.0
-	for i, v := range buf {
-		lp += (v - lp) * 0.6
-		put(b, i, math.Tanh(lp*1.2)*0.85)
+	for i := 0; i < n; i++ {
+		l := math.Tanh((L[i]+el[i]*0.6)*0.9) * 0.85
+		r := math.Tanh((R[i]+er[i]*0.6)*0.9) * 0.85
+		sl, sr := int16(l*32000), int16(r*32000)
+		b[i*4], b[i*4+1] = byte(sl), byte(sl>>8)
+		b[i*4+2], b[i*4+3] = byte(sr), byte(sr>>8)
 	}
 	return b
 }
