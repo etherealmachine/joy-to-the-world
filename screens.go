@@ -204,7 +204,7 @@ func (s *Results) Draw(dst *ebiten.Image) {
 		h, m := hm(r.Hours)
 		drawText(dst, "Score", 104, 162, 8, rgba(0x8fa3c8ff), AlignLeft)
 		drawText(dst, fmt.Sprintf("%d", r.Score), 376, 162, 8, rgba(0xffd34dff), AlignRight)
-		drawText(dst, "Night it took", 104, 180, 8, rgba(0x8fa3c8ff), AlignLeft)
+		drawText(dst, "Time taken", 104, 180, 8, rgba(0x8fa3c8ff), AlignLeft)
 		drawText(dst, fmt.Sprintf("%dh %02dm", h, m), 376, 180, 8, rgba(0xbcd3ffff), AlignRight)
 		bar := 0.0
 		bar = (slowestHours - r.Hours) / (slowestHours - quickestHours)

@@ -26,7 +26,7 @@ type CityResult struct {
 	GoodiesMax                int
 	Naughty                   int
 	Score                     int
-	Hours                     float64 // the night it took
+	Hours                     float64 // the time it took, of the night
 	Perf                      float64 // 0 to 1
 }
 
