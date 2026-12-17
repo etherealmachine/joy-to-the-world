@@ -174,6 +174,10 @@ func (g *Game) toResults() {
 	g.state = StateResults
 	g.results = NewResults(g.run, g.flight)
 	playMusic("")
+	// The next city's tune, made while the results show.
+	if n := g.run.Next(); n >= 0 {
+		ensureTune(flightTune(g.run, n))
+	}
 }
 
 func (g *Game) toEnd() {

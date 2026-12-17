@@ -75,6 +75,17 @@ func (r *Run) Open(i int) bool {
 	return r.In[i] && r.Done[i] == nil && r.T < cities[i].Sunrise()
 }
 
+// Next is the open city the dawn reaches first, Santa's next, or -1.
+func (r *Run) Next() int {
+	best, bt := -1, math.Inf(1)
+	for i, c := range cities {
+		if r.Open(i) && c.Sunrise() < bt {
+			best, bt = i, c.Sunrise()
+		}
+	}
+	return best
+}
+
 // Over is whether the dawn has every city left.
 func (r *Run) Over() bool {
 	for i := range cities {

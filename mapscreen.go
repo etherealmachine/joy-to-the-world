@@ -108,15 +108,7 @@ func (m *MapScreen) Enter() {
 }
 
 // urgent is the open city the dawn reaches first, or -1.
-func (m *MapScreen) urgent() int {
-	best, bt := -1, math.Inf(1)
-	for i, c := range cities {
-		if m.run.Open(i) && c.Sunrise() < bt {
-			best, bt = i, c.Sunrise()
-		}
-	}
-	return best
-}
+func (m *MapScreen) urgent() int { return m.run.Next() }
 
 // Update returns a city to fly to, or -1 when the night's over, and true.
 func (m *MapScreen) Update(in *Input) (int, bool) {
@@ -140,9 +132,12 @@ func (m *MapScreen) Update(in *Input) (int, bool) {
 		}
 		return 0, false
 	}
-	// A look at where it is, then off: A to go sooner.
+	// A look at where it is, then off: A to go sooner. Not before its
+	// tune's ready, so the flight has its music from the start, unless
+	// it's a long while coming.
 	m.wait++
-	if m.wait >= mapFlyFrames || (m.wait > 20 && in.Pressed(BtnA)) {
+	ready := tuneReady(flightTune(m.run, m.sel)) || m.wait > 10*60
+	if ready && (m.wait >= mapFlyFrames || (m.wait > 20 && in.Pressed(BtnA))) {
 		playSound("go")
 		return m.sel, true
 	}

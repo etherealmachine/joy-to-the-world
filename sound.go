@@ -40,6 +40,9 @@ var (
 	music   *audio.Player
 	musicID string
 	fadeOut *audio.Player
+	// holdover is the last tune, playing on until the one asked for is
+	// made, so there's no quiet while it is.
+	holdover *audio.Player
 	// The tune's clock: how far into it, unwrapped over its loops.
 	musicLen       float64
 	musicLast      float64
@@ -53,11 +56,14 @@ func initSound() {
 	loadVoices()
 	loadingStep(0.4)
 	makeEffects()
-	loadingStep(0.8)
-	// The tunes take a moment each: the one wanted first, then the rest,
-	// off the main thread, stepping aside for any the game asks for.
+	loadingStep(0.5)
+	// The title's tune while the page still shows its loading bar, so the
+	// music's there with the title. The rest take a moment each, so off
+	// the main thread, stepping aside for any the game asks for.
+	makeTune("title")
+	loadingStep(0.9)
 	go func() {
-		for _, name := range []string{"title", "map", "flight0", "flight1", "flight2", "flight3", "end"} {
+		for _, name := range []string{"map", "flight0", "flight1", "flight2", "flight3", "end"} {
 			for wanted.Load() > 0 {
 				time.Sleep(50 * time.Millisecond)
 			}
@@ -365,6 +371,17 @@ func renderClaimed(id string) {
 	tunesMu.Lock()
 	tunes[id] = b
 	tunesMu.Unlock()
+}
+
+// tuneReady is whether a tune's made, or there's no sound to wait for.
+func tuneReady(id string) bool {
+	if actx == nil {
+		return true
+	}
+	tunesMu.Lock()
+	defer tunesMu.Unlock()
+	_, ok := tunes[id]
+	return ok
 }
 
 // ensureTune starts making a tune, off the main thread, if it isn't made.
@@ -731,13 +748,21 @@ func playSound(name string) {
 }
 
 // playMusic loops a tune, the last fading out; "" for quiet. A tune
-// still being made starts when it's ready.
+// still being made starts when it's ready, the last playing on till then.
 func playMusic(name string) {
 	if actx == nil || name == musicID {
 		return
 	}
 	if music != nil {
-		fadeOut = music
+		if name != "" && !tuneReady(name) && holdover == nil {
+			holdover = music
+		} else {
+			fade(music)
+		}
+	}
+	if name == "" && holdover != nil {
+		fade(holdover)
+		holdover = nil
 	}
 	music, musicID = nil, name
 	musicLoops, musicLast = 0, 0
@@ -782,6 +807,18 @@ func startMusic() {
 	p.SetVolume(0.5)
 	p.Play()
 	music = p
+	if holdover != nil {
+		fade(holdover)
+		holdover = nil
+	}
+}
+
+// fade fades a tune out, any fading already gone.
+func fade(p *audio.Player) {
+	if fadeOut != nil {
+		fadeOut.Close()
+	}
+	fadeOut = p
 }
 
 // musicTime is how far into the tune playing it is, in seconds, over its
@@ -800,13 +837,15 @@ func musicTime() (float64, bool) {
 
 // pauseMusic holds the tune where it is, or lets it go on.
 func pauseMusic(on bool) {
-	if music == nil {
-		return
-	}
-	if on {
-		music.Pause()
-	} else {
-		music.Play()
+	for _, p := range []*audio.Player{music, holdover} {
+		if p == nil {
+			continue
+		}
+		if on {
+			p.Pause()
+		} else {
+			p.Play()
+		}
 	}
 }
 
