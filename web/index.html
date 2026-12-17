@@ -8,17 +8,46 @@
 html,body{margin:0;height:100%;background:#070b1c;color:#bcd3ff;font:16px monospace}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.8}
 #loading b{color:#e5484d;font-size:24px}
+#bar{width:240px;height:8px;margin:14px auto 0;border:2px solid #39415c;padding:2px}
+#fill{width:0;height:100%;background:#ffd34d;transition:width .15s}
 </style>
 </head>
 <body>
-<div id="loading"><div><b>JOY TO THE WORLD</b><br>Loading the sleigh&hellip;</div></div>
+<div id="loading"><div><b>JOY TO THE WORLD</b><br><span id="msg">Loading the sleigh&hellip;</span><div id="bar"><div id="fill"></div></div></div></div>
 <script src="wasm_exec.js"></script>
 <script>
-const go = new Go();
-WebAssembly.instantiateStreaming(fetch("santa.wasm"), go.importObject).then(r => {
+// The deploy stamps in its commit, so a new build is never the browser's
+// cached old one, and the wasm's size: Pages gzips it, so the download's
+// own Content-Length is the compressed size, not the bytes we count.
+const VERSION = "__VERSION__", SIZE = "__SIZE__";
+const stamped = s => !s.startsWith("__");
+const fill = document.getElementById("fill"), msg = document.getElementById("msg");
+
+async function load() {
+  const res = await fetch("santa.wasm?v=" + (stamped(VERSION) ? VERSION : Date.now()));
+  if (!res.ok) throw new Error(res.status + " " + res.statusText);
+  const total = stamped(SIZE) ? +SIZE :
+    res.headers.get("Content-Encoding") ? 0 : +res.headers.get("Content-Length");
+  let got = 0;
+  const counted = res.body.pipeThrough(new TransformStream({
+    transform(chunk, ctl) {
+      got += chunk.byteLength;
+      if (total) fill.style.width = Math.min(100, 100 * got / total) + "%";
+      ctl.enqueue(chunk);
+    },
+    flush() {
+      fill.style.width = "100%";
+      msg.textContent = "Waking the reindeer\u2026";
+    },
+  }));
+  if (!total) fill.parentNode.style.visibility = "hidden";
+  const go = new Go();
+  const r = await WebAssembly.instantiateStreaming(
+    new Response(counted, {headers: {"Content-Type": "application/wasm"}}), go.importObject);
   document.getElementById("loading").remove();
   go.run(r.instance);
-}).catch(e => {
+}
+load().catch(e => {
   document.getElementById("loading").textContent = "Couldn't load the game: " + e;
 });
 </script>

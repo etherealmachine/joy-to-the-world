@@ -27,6 +27,7 @@ jobs:
           GOOS=js GOARCH=wasm go build -o web/santa.wasm .
           root=$(go env GOROOT)
           cp "$root/lib/wasm/wasm_exec.js" web/ 2>/dev/null || cp "$root/misc/wasm/wasm_exec.js" web/
+          sed -i "s/__VERSION__/${GITHUB_SHA::12}/; s/__SIZE__/$(stat -c%s web/santa.wasm)/" web/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
