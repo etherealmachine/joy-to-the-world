@@ -1,12 +1,12 @@
 # Joy to the World
 
-It's Christmas Eve, and you're Santa. Pick your cities on a world map and race the dawn line as it sweeps round the globe. Over each rooftop skyline, catch the cookies, milk and candy canes, keep out of the torchlight of children who should be asleep, and drop presents down each house's column of light in time with the carols.
+It's Christmas Eve, and you're Santa. Eight cities a night, a different eight every time, and the dawn sweeping round the globe behind you. Over each rooftop skyline, catch the cookies, milk and candy canes, keep out of the torchlight of children who should be asleep, and drop presents down each house's column of light in time with the carols.
 
 **[Play it in your browser](https://etherealmachine.github.io/joy-to-the-world/)**: a controller is best, but a keyboard works too.
 
 ## How to play
 
-- **The map:** the night starts in Auckland, and dawn follows you west. Choose the next city before the sun comes up there. Visit every continent to get around the world.
+- **The map:** the sleigh flies itself west to each of the night's cities as the dawn follows. Play a city badly and it takes longer, and the sun may beat you to the next. Visit every continent to get around the world.
 - **A city:** fly Santa up and down, and forward and back.
   - Treats give points.
   - A child's torch puts you on the naughty list.

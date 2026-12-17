@@ -4,9 +4,9 @@ Santa's Christmas Eve: a world map with the real dawn sweeping west (the Decembe
 
 ## The game (the user's design, 2026-12-14)
 
-- **Map** (`mapscreen.go`): pick the next city; travel is instant. A city is open until the dawn reaches it (`geo.go`, `sunrise`). The run ends when no city is open. Winning, "Around the world!", is every continent visited, and should be easy; the score is what tells skill.
+- **Map** (`mapscreen.go`): no choosing: the sleigh flies itself to the night's next city, the open one the dawn reaches first, after a moment's look (A to go sooner). A city is open until the dawn reaches it (`geo.go`, `sunrise`), so a slow night misses some. The run ends when no city is open. Winning, "Around the world!", is every continent visited, and should be easy; the score is what tells skill.
 - **A city** (`flight.go`): the sleigh moves up/down and forward/back within limits while the rooftops scroll. Candy canes, cookies and milk float at different heights ("Ho Ho Ho" on pickup). Children still awake pop out of windows and shine a column of light up; flying into it is "Naughty list!". A nice house has a column with one of the four face buttons: press it as the sleigh's sack passes over to drop the present (closer to the middle is Perfect).
-- **Score → time**: how well a city went (`perfOf` in `run.go`) sets how much of the night it took, 2 to 4 hours, so playing well reaches more cities.
+- **Score → time**: how well a city went (`perfOf` in `run.go`) sets how much of the night it took, 2 to 4 hours, so playing well reaches more of the night's 8 cities.
 - No sleigh upgrades in v1. Nothing unlocks across runs: everything's there from the start. Each run's seed picks the night's 8 cities of the 24 (`pickCities` in `run.go`, one per continent first) and lays out every city's houses, children and goodies.
 
 ## Working

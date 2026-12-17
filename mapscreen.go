@@ -27,7 +27,8 @@ func unprojectLat(y float64) float64 { return mapLatTop - (y-mapTop)/mapScale }
 var mapBottom = mapTop + (mapLatTop-mapLatBot)*mapScale
 
 // MapScreen is the world between cities: where the dawn is, where Santa's
-// been, and the next city to choose.
+// been, and the next city: the night's open one the dawn reaches first,
+// flown to by itself.
 type MapScreen struct {
 	run  *Run
 	base *ebiten.Image
@@ -35,8 +36,8 @@ type MapScreen struct {
 	// shownT is the hour the map shows, catching up with the run's after
 	// a city, the dawn sweeping on.
 	shownT   float64
-	repeat   int
 	t        int
+	wait     int // frames shown since the dawn caught up
 	overWait int
 }
 
@@ -101,10 +102,9 @@ func outline(dst *ebiten.Image, c color.Color, pts []float64) {
 // Enter comes back to the map, the dawn catching up with the hour.
 func (m *MapScreen) Enter() {
 	m.t = 0
+	m.wait = 0
 	m.overWait = 0
-	if m.sel < 0 || !m.run.Open(m.sel) {
-		m.sel = m.urgent()
-	}
+	m.sel = m.urgent()
 }
 
 // urgent is the open city the dawn reaches first, or -1.
@@ -128,7 +128,7 @@ func (m *MapScreen) Update(in *Input) (int, bool) {
 	if m.shownT < m.run.T {
 		// The dawn sweeps on, an hour in about half a second.
 		m.shownT = math.Min(m.run.T, m.shownT+1.0/30)
-		if m.shownT >= m.run.T && (m.sel < 0 || !m.run.Open(m.sel)) {
+		if m.shownT >= m.run.T {
 			m.sel = m.urgent()
 		}
 		return 0, false
@@ -140,58 +140,17 @@ func (m *MapScreen) Update(in *Input) (int, bool) {
 		}
 		return 0, false
 	}
-	x, y := in.Stick()
-	if math.Hypot(x, y) > 0.5 {
-		if m.repeat <= 0 {
-			if j := m.step(x, y); j >= 0 {
-				m.sel = j
-				playSound("tick")
-			}
-			if m.repeat < 0 {
-				m.repeat = 8
-			} else {
-				m.repeat = 16
-			}
-		} else {
-			m.repeat--
-		}
-	} else {
-		m.repeat = 0
-	}
-	if in.Pressed(BtnA) && m.sel >= 0 && m.run.Open(m.sel) {
+	// A look at where it is, then off: A to go sooner.
+	m.wait++
+	if m.wait >= mapFlyFrames || (m.wait > 20 && in.Pressed(BtnA)) {
 		playSound("go")
 		return m.sel, true
 	}
 	return 0, false
 }
 
-// step is the open city nearest the way the stick points from the one
-// chosen, or -1.
-func (m *MapScreen) step(dx, dy float64) int {
-	d := math.Hypot(dx, dy)
-	dx, dy = dx/d, dy/d
-	sx, sy := project(cities[m.sel].Lat, cities[m.sel].Lon)
-	best, bc := -1, math.Inf(1)
-	for i, c := range cities {
-		if i == m.sel || !m.run.Open(i) {
-			continue
-		}
-		x, y := project(c.Lat, c.Lon)
-		vx, vy := x-sx, y-sy
-		along := vx*dx + vy*dy
-		if along <= 0 {
-			continue
-		}
-		perp := math.Abs(vx*dy - vy*dx)
-		if perp > along*1.6 {
-			continue
-		}
-		if cost := along + 2*perp; cost < bc {
-			best, bc = i, cost
-		}
-	}
-	return best
-}
+// mapFlyFrames is how long the map shows the sleigh on its way.
+const mapFlyFrames = 150
 
 func (m *MapScreen) Draw(dst *ebiten.Image, keyboard bool) {
 	dst.Fill(rgba(0x070b1cff))
@@ -261,6 +220,13 @@ func (m *MapScreen) drawCities(dst *ebiten.Image) {
 		w := textWidth(c.Name, 8) + 6
 		rect(dst, lx-w/2, ly-1, w, 10, rgba(0x0b1030d0))
 		drawText(dst, c.Name, lx, ly, 8, rgba(0xffffffff), AlignCenter)
+	}
+	if m.sel >= 0 && m.shownT >= m.run.T && !m.run.Over() {
+		// On its way, the last half of the look.
+		x, y := project(cities[m.sel].Lat, cities[m.sel].Lon)
+		f := clamp(float64(m.wait-mapFlyFrames/2)/float64(mapFlyFrames/2), 0, 1)
+		f = f * f * (3 - 2*f)
+		sx, sy = sx+(x-sx)*f, sy+(y-sy)*f
 	}
 	drawSleighIcon(dst, sx, sy, m.t)
 }
