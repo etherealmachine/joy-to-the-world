@@ -121,7 +121,7 @@ func simulate(seed uint64) {
 func missed(r *Run) []string {
 	var out []string
 	for i, c := range cities {
-		if r.Done[i] == nil {
+		if r.In[i] && r.Done[i] == nil {
 			out = append(out, c.Name)
 		}
 	}

@@ -250,7 +250,7 @@ func (s *EndScreen) Draw(dst *ebiten.Image) {
 		drawText(dst, continentShort[i], x, 66, 8, c, AlignCenter)
 	}
 	rows := [][2]string{
-		{"Cities", fmt.Sprintf("%d / %d", len(r.Order), len(cities))},
+		{"Cities", fmt.Sprintf("%d / %d", len(r.Order), r.Count())},
 		{"Continents", fmt.Sprintf("%d / %d", n, continentCount)},
 		{"Presents", fmt.Sprintf("%d / %d", r.Presents, r.Houses)},
 		{"Perfect drops", fmt.Sprintf("%d", r.Perfect)},

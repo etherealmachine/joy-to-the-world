@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"math"
+	"math/rand/v2"
+)
 
 // Run is one Christmas Eve: the hour of the night, where Santa's been and
 // how well.
@@ -8,9 +11,10 @@ type Run struct {
 	Seed  uint64
 	T     float64 // hours since the night began
 	Done  map[int]*CityResult
-	Order []int // cities in the order flown
-	Last  int   // the city Santa's at, -1 at the North Pole
-	Easy  bool  // no torches, and any face button drops a present
+	Order []int  // cities in the order flown
+	Last  int    // the city Santa's at, -1 at the North Pole
+	Easy  bool   // no torches, and any face button drops a present
+	In    []bool // the night's cities, chosen by the seed: index as cities
 
 	Score, Presents, Houses, Perfect, Goodies, Naughty int
 }
@@ -26,13 +30,49 @@ type CityResult struct {
 	Perf                      float64 // 0 to 1
 }
 
+// nightCities is how many of the cities a night visits.
+const nightCities = 8
+
 func NewRun(seed uint64) *Run {
-	return &Run{Seed: seed, Done: map[int]*CityResult{}, Last: -1}
+	return &Run{Seed: seed, Done: map[int]*CityResult{}, Last: -1, In: pickCities(seed)}
 }
 
-// Open is whether a city can still be flown to: not yet done, and still dark.
+// pickCities is the night's cities: one on every continent, so the world's
+// always there to go around, and the rest from anywhere.
+func pickCities(seed uint64) []bool {
+	rng := rand.New(rand.NewPCG(seed, 0x5a17a))
+	in := make([]bool, len(cities))
+	var has [continentCount]bool
+	for _, i := range rng.Perm(len(cities)) {
+		if c := cities[i].Continent; !has[c] {
+			has[c], in[i] = true, true
+		}
+	}
+	n := int(continentCount)
+	for _, i := range rng.Perm(len(cities)) {
+		if n < nightCities && !in[i] {
+			in[i] = true
+			n++
+		}
+	}
+	return in
+}
+
+// Count is how many cities the night has.
+func (r *Run) Count() int {
+	n := 0
+	for _, ok := range r.In {
+		if ok {
+			n++
+		}
+	}
+	return n
+}
+
+// Open is whether a city can still be flown to: one of the night's, not yet
+// done, and still dark.
 func (r *Run) Open(i int) bool {
-	return r.Done[i] == nil && r.T < cities[i].Sunrise()
+	return r.In[i] && r.Done[i] == nil && r.T < cities[i].Sunrise()
 }
 
 // Over is whether the dawn has every city left.
@@ -66,8 +106,8 @@ func (r *Run) AroundTheWorld() bool {
 // The night a city takes: from slowest to quickest as it goes worse to
 // better. Cookies, milk and presents well dropped keep the reindeer quick.
 const (
-	slowestHours  = 1.75
-	quickestHours = 0.75
+	slowestHours  = 4.0
+	quickestHours = 2.0
 )
 
 func hoursFor(perf float64) float64 {
@@ -105,12 +145,12 @@ func (r *Run) Finish(f *Flight) {
 }
 
 // Difficulty rises a little through the night, 0 to 1.
-func (r *Run) Difficulty() float64 { return math.Min(1, float64(len(r.Order))/16) }
+func (r *Run) Difficulty() float64 { return math.Min(1, float64(len(r.Order))/(nightCities-1)) }
 
 // fakeEnd fills a run for a look at the end screen.
 func (r *Run) fakeEnd() {
 	for i, c := range cities {
-		if i%4 == 3 {
+		if !r.In[i] || i%4 == 3 {
 			continue
 		}
 		res := &CityResult{Presents: 9, Houses: 11, Perfect: 5, Candy: 20, Cookies: 6, Milk: 5, GoodiesMax: 40, Score: 1800}

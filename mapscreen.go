@@ -220,6 +220,9 @@ func (m *MapScreen) drawDay(dst *ebiten.Image) {
 
 func (m *MapScreen) drawCities(dst *ebiten.Image) {
 	for i, c := range cities {
+		if !m.run.In[i] {
+			continue
+		}
 		x, y := project(c.Lat, c.Lon)
 		switch {
 		case m.run.Done[i] != nil:
@@ -298,7 +301,7 @@ func (m *MapScreen) drawHUD(dst *ebiten.Image) {
 		drawText(dst, continentShort[i], x, y+8, 8, c, AlignRight)
 	}
 	drawText(dst, fmt.Sprintf("%d presents", r.Presents), ScreenW-12, y+22, 8, rgba(0xffd34dff), AlignRight)
-	drawText(dst, fmt.Sprintf("%d of %d cities", len(r.Order), len(cities)), ScreenW-12, y+34, 8, rgba(0x8fa3c8ff), AlignRight)
+	drawText(dst, fmt.Sprintf("%d of %d cities", len(r.Order), r.Count()), ScreenW-12, y+34, 8, rgba(0x8fa3c8ff), AlignRight)
 }
 
 // present is a little wrapped box: c the paper, r the ribbon.
