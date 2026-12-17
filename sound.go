@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2/audio"
@@ -48,16 +49,19 @@ var (
 
 func initSound() {
 	actx = audio.NewContext(sampleRate)
+	loadingStep(0.1)
 	loadVoices()
+	loadingStep(0.4)
 	makeEffects()
+	loadingStep(0.8)
 	// The tunes take a moment each: the one wanted first, then the rest,
-	// off the main thread.
+	// off the main thread, stepping aside for any the game asks for.
 	go func() {
 		for _, name := range []string{"title", "map", "flight0", "flight1", "flight2", "flight3", "end"} {
-			b := renderTune(songFor(name))
-			tunesMu.Lock()
-			tunes[name] = b
-			tunesMu.Unlock()
+			for wanted.Load() > 0 {
+				time.Sleep(50 * time.Millisecond)
+			}
+			makeTune(name)
 		}
 	}()
 }
@@ -325,24 +329,53 @@ func (s Song) bend(m float64) float64 {
 	return m + float64(modes[s.Mode][rel])
 }
 
-var rendering = map[string]bool{}
+var (
+	rendering = map[string]bool{}
+	// renderMu lets one tune render at a time. In a browser two at once
+	// would take turns sleeping and never give the page its thread back:
+	// the game would freeze and its sound crackle.
+	renderMu sync.Mutex
+	// wanted counts the tunes the game's asked for that aren't made yet,
+	// which go before the ones made ahead at the start.
+	wanted atomic.Int32
+)
 
-// ensureTune starts making a tune, off the main thread, if it isn't made.
-func ensureTune(id string) {
-	if actx == nil {
-		return
-	}
+// claimTune marks a tune as being made, false if it's made or being made.
+func claimTune(id string) bool {
 	tunesMu.Lock()
 	defer tunesMu.Unlock()
 	if _, ok := tunes[id]; ok || rendering[id] || id == "" {
-		return
+		return false
 	}
 	rendering[id] = true
+	return true
+}
+
+// makeTune makes a tune here and now, unless it's made or being made.
+func makeTune(id string) {
+	if claimTune(id) {
+		renderClaimed(id)
+	}
+}
+
+func renderClaimed(id string) {
+	renderMu.Lock()
+	b := renderTune(songFor(id))
+	renderMu.Unlock()
+	tunesMu.Lock()
+	tunes[id] = b
+	tunesMu.Unlock()
+}
+
+// ensureTune starts making a tune, off the main thread, if it isn't made.
+func ensureTune(id string) {
+	if actx == nil || !claimTune(id) {
+		return
+	}
+	wanted.Add(1)
 	go func() {
-		b := renderTune(songFor(id))
-		tunesMu.Lock()
-		tunes[id] = b
-		tunesMu.Unlock()
+		defer wanted.Add(-1)
+		renderClaimed(id)
 	}()
 }
 
@@ -422,6 +455,26 @@ func (s Song) Onsets() ([]float64, float64) {
 	return out, 2 * l
 }
 
+// musicBuffer is how far ahead the music's fed to the sound card.
+const musicBuffer = 200 * time.Millisecond
+
+// yieldToBrowser lets the rest of the game run while a tune renders. In a
+// browser there's one thread, and the page gets it back only when every
+// goroutine is asleep: Gosched isn't enough, so a renderer sleeps a moment
+// after every 8ms of work, and the page keeps drawing its frames.
+func yieldToBrowser() {
+	if runtime.GOOS != "js" {
+		runtime.Gosched()
+		return
+	}
+	if time.Since(lastYield) > 8*time.Millisecond {
+		time.Sleep(time.Millisecond)
+		lastYield = time.Now()
+	}
+}
+
+var lastYield time.Time
+
 // renderTune arranges and renders a song for a 16-bit console's sound:
 // a flute lead (doubled the second time through by a glockenspiel), a
 // harp's arpeggios over strings, a plucked bass, soft drums and sleigh
@@ -436,7 +489,10 @@ func renderTune(s Song) []byte {
 		pan, echo float64 // -1 left to 1 right; how much to the echo
 		lp        float64 // one-pole lowpass, 0..1 (1 is none)
 	}
-	newBus := func(pan, echo, lp float64) *bus { return &bus{make([]float64, n), pan, echo, lp} }
+	newBus := func(pan, echo, lp float64) *bus {
+		defer yieldToBrowser()
+		return &bus{make([]float64, n), pan, echo, lp}
+	}
 	lead := newBus(0, 0.35, 0.5)
 	glk := newBus(0.3, 0.4, 1)
 	harp := newBus(-0.35, 0.35, 0.6)
@@ -451,8 +507,7 @@ func renderTune(s Song) []byte {
 		for i := max(0, i0); i < i1; i++ {
 			b.buf[i] += gain * voice(float64(i-i0)/sampleRate, float64(i)/sampleRate)
 		}
-		// In a browser there's one thread: let the game have its frames.
-		runtime.Gosched()
+		yieldToBrowser()
 	}
 	// The flute: a sine with a little of its octave and twelfth, breath,
 	// a soft attack, vibrato coming in on held notes.
@@ -601,7 +656,7 @@ func renderTune(s Song) []byte {
 		y := 0.0
 		for i, v := range b.buf {
 			if i%32768 == 0 {
-				runtime.Gosched()
+				yieldToBrowser()
 			}
 			y += (v - y) * b.lp
 			L[i] += y * gl
@@ -616,7 +671,7 @@ func renderTune(s Song) []byte {
 	for pass := 0; pass < 2; pass++ { // twice, so the tail wraps the loop
 		for i := 0; i < n; i++ {
 			if i%32768 == 0 {
-				runtime.Gosched()
+				yieldToBrowser()
 			}
 			il, ir := (i-dl+n)%n, (i-dr+n)%n
 			lpl += (el[ir]*0.4 + sendR[il] - lpl) * 0.35
@@ -627,7 +682,7 @@ func renderTune(s Song) []byte {
 	b := make([]byte, n*4)
 	for i := 0; i < n; i++ {
 		if i%32768 == 0 {
-			runtime.Gosched()
+			yieldToBrowser()
 		}
 		l := math.Tanh((L[i]+el[i]*0.6)*0.9) * 0.85
 		r := math.Tanh((R[i]+er[i]*0.6)*0.9) * 0.85
@@ -711,6 +766,9 @@ func startMusic() {
 		log.Print(err)
 		return
 	}
+	// A deep buffer: a browser's busy moment mustn't run the music dry,
+	// which crackles.
+	p.SetBufferSize(musicBuffer)
 	musicLen = float64(len(b)) / 4 / sampleRate
 	// A tune that wasn't ready starts where it would have got to, so the
 	// presents' beats stay on its notes.

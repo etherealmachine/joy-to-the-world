@@ -29,6 +29,7 @@ const (
 // screen holds.
 type Game struct {
 	in      Input
+	drawn   bool // the first frame's drawn: the page's loading bar can go
 	state   State
 	run     *Run
 	world   *MapScreen
@@ -129,6 +130,7 @@ func main() {
 	if *flagMenu {
 		g.openMenu()
 	}
+	loadingStep(0.95)
 	ebiten.SetWindowSize(ScreenW**flagWindow, ScreenH**flagWindow)
 	ebiten.SetWindowTitle("Joy to the World")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
@@ -245,6 +247,10 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if !g.drawn {
+		g.drawn = true
+		defer loadingDone()
+	}
 	switch g.state {
 	case StateTitle:
 		g.title.Draw(screen)

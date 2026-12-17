@@ -6,10 +6,10 @@
 <title>Joy to the World</title>
 <style>
 html,body{margin:0;height:100%;background:#070b1c;color:#bcd3ff;font:16px monospace}
-#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.8}
+#loading{position:fixed;inset:0;z-index:10;background:#070b1c;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.8;transition:opacity .35s}
 #loading b{color:#e5484d;font-size:24px}
 #bar{width:240px;height:8px;margin:14px auto 0;border:2px solid #39415c;padding:2px}
-#fill{width:0;height:100%;background:#ffd34d;transition:width .15s}
+#fill{height:100%;background:#ffd34d;transform:scaleX(0);transform-origin:left;will-change:transform}
 </style>
 </head>
 <body>
@@ -21,7 +21,60 @@ html,body{margin:0;height:100%;background:#070b1c;color:#bcd3ff;font:16px monosp
 // own Content-Length is the compressed size, not the bytes we count.
 const VERSION = "__VERSION__", SIZE = "__SIZE__";
 const stamped = s => !s.startsWith("__");
+const loading = document.getElementById("loading");
 const fill = document.getElementById("fill"), msg = document.getElementById("msg");
+
+// The bar is a little dishonest, to be smooth. The download moves it to
+// DL by bytes; then the game starts up, which can hold the page's one
+// thread for seconds at a time, so from there it glides on the
+// compositor (a CSS transition keeps running while the page is busy),
+// easing out towards the next mark and never quite stopping. The game
+// reports its start-up steps (santaLoading) and its first frame
+// (santaReady).
+const DL = 0.7, GO = 0.78;
+
+// shown is where the bar is right now, transition and all.
+function shown() {
+  const m = getComputedStyle(fill).transform;
+  return m.startsWith("matrix(") ? +m.slice(7).split(",")[0] : 0;
+}
+// glide moves the bar to v over secs, never backwards.
+function glide(v, secs, ease = "cubic-bezier(.15,.7,.3,1)") {
+  const from = shown();
+  fill.style.transition = "none";
+  fill.style.transform = `scaleX(${from})`;
+  fill.offsetWidth; // start the new transition from here
+  fill.style.transition = `transform ${secs}s ${ease}`;
+  fill.style.transform = `scaleX(${Math.max(from, v)})`;
+}
+
+// While downloading, the bar chases the bytes each frame, with a slow
+// creep of its own so a stalled network doesn't stall it.
+let target = 0, value = 0, downloading = true;
+const start = performance.now();
+(function frame() {
+  if (!downloading) return;
+  const t = (performance.now() - start) / 1000;
+  const creep = DL * 0.9 * (1 - Math.exp(-t / 25));
+  const goal = Math.max(target, creep);
+  value += (goal - value) * 0.12;
+  fill.style.transform = `scaleX(${value})`;
+  requestAnimationFrame(frame);
+})();
+
+// Each step glides at least halfway on from where the bar is to the end,
+// so it's always moving, slower and slower, and never gets there.
+window.santaLoading = f => {
+  const from = shown();
+  glide(Math.max(GO + (0.97 - GO) * Math.min(1, f + 0.15), from + (0.97 - from) * 0.5), 3);
+};
+window.santaReady = () => {
+  glide(1, 0.2, "linear");
+  setTimeout(() => {
+    loading.style.opacity = 0;
+    setTimeout(() => loading.remove(), 400);
+  }, 250);
+};
 
 async function load() {
   const res = await fetch("santa.wasm?v=" + (stamped(VERSION) ? VERSION : Date.now()));
@@ -32,23 +85,28 @@ async function load() {
   const counted = res.body.pipeThrough(new TransformStream({
     transform(chunk, ctl) {
       got += chunk.byteLength;
-      if (total) fill.style.width = Math.min(100, 100 * got / total) + "%";
+      if (total) target = DL * Math.min(1, got / total);
       ctl.enqueue(chunk);
     },
     flush() {
-      fill.style.width = "100%";
-      msg.textContent = "Waking the reindeer\u2026";
+      downloading = false;
+      msg.textContent = "Waking the reindeer…";
+      // Compiling, then the game's start: on towards GO, and past it
+      // slowly, in case the game's first word is a while coming.
+      glide(GO + 0.12, 6);
     },
   }));
-  if (!total) fill.parentNode.style.visibility = "hidden";
   const go = new Go();
   const r = await WebAssembly.instantiateStreaming(
     new Response(counted, {headers: {"Content-Type": "application/wasm"}}), go.importObject);
-  document.getElementById("loading").remove();
+  // Two frames, so the glide's on the compositor before the game takes
+  // the page's thread: a transition set but not yet drawn waits for it.
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
   go.run(r.instance);
 }
 load().catch(e => {
-  document.getElementById("loading").textContent = "Couldn't load the game: " + e;
+  downloading = false;
+  loading.textContent = "Couldn't load the game: " + e;
 });
 </script>
 </body>
